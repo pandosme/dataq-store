@@ -10,7 +10,7 @@
   "scripts": {
     "start": "node src/index.js",
     "test": "node --test test/*.test.js",
-    "test:e2e": "test/e2e/run.sh && test/e2e/migrate.sh"
+    "test:e2e": "test/e2e/run.sh && test/e2e/migrate.sh && test/e2e/shared.sh"
   },
   "dependencies": {
     "mongodb": "^6.10.0",

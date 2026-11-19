@@ -1,6 +1,7 @@
 import mqtt from 'mqtt';
 import { Binary } from 'mongodb';
 import { log } from './log.js';
+import { pathUpsert } from './identity.js';
 
 // Topic layout published by DataQ: <prefix>/<kind>/<SERIAL>
 export function parseTopic(topic, prefix) {
@@ -28,11 +29,8 @@ export async function handlePath(store, serial, message) {
   }
   const doc = { ...message, serial: String(message.serial || serial).toUpperCase(), createdAt: new Date() };
   delete doc._id;
-  const identity = { serial: doc.serial, id: doc.id ?? null, timestamp: doc.timestamp ?? null };
-  const insert = { ...doc };
-  for (const key of Object.keys(identity)) delete insert[key];
-
-  const result = await store.paths.updateOne(identity, { $setOnInsert: insert }, { upsert: true });
+  const { filter, update } = pathUpsert(doc);
+  const result = await store.paths.updateOne(filter, update, { upsert: true });
   await touchCamera(store, doc.serial, { name: message.name, location: message.location });
   return result.upsertedCount ? 'stored' : 'duplicate';
 }
@@ -52,8 +50,10 @@ export async function handleImage(store, serial, message, { history }) {
     aspectRatio: message.aspect || message.aspectRatio || '16:9',
   };
   if (history) await store.snapshots.insertOne(snapshot);
+  // `latestImage`, not `latestSnapshot`: in a database shared with DataQ
+  // Analyzer that field is Analyzer's base64 string and is left alone.
   await touchCamera(store, serial, { name: message.name, location: message.location }, {
-    latestSnapshot: { image: snapshot.image, timestamp: snapshot.timestamp,
+    latestImage: { image: snapshot.image, timestamp: snapshot.timestamp,
       rotation: snapshot.rotation, aspectRatio: snapshot.aspectRatio },
   });
   return 'stored';
@@ -112,15 +112,20 @@ export function startIngest(store, config, stats) {
   });
   client.on('close', () => { stats.mqttConnected = false; });
   client.on('error', (err) => log.error('MQTT error', { error: err.message }));
-  client.on('message', async (topic, payload) => {
-    try {
-      const outcome = await handleMessage(store, config, topic, payload);
-      stats.messages[outcome] = (stats.messages[outcome] || 0) + 1;
-      if (outcome === 'stored') stats.lastStoredAt = new Date();
-    } catch (err) {
-      stats.messages.error = (stats.messages.error || 0) + 1;
-      log.error('Failed to store message', { topic, error: err.message });
-    }
+  // Messages are stored one at a time, in arrival order. Concurrent upserts of the
+  // same path could both insert when the unique identity index is missing.
+  let queue = Promise.resolve();
+  client.on('message', (topic, payload) => {
+    queue = queue.then(async () => {
+      try {
+        const outcome = await handleMessage(store, config, topic, payload);
+        stats.messages[outcome] = (stats.messages[outcome] || 0) + 1;
+        if (outcome === 'stored') stats.lastStoredAt = new Date();
+      } catch (err) {
+        stats.messages.error = (stats.messages.error || 0) + 1;
+        log.error('Failed to store message', { topic, error: err.message });
+      }
+    });
   });
   return client;
 }

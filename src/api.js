@@ -8,7 +8,42 @@ import { log } from './log.js';
 // API that the Grafana dashboard uses, so the same dashboard works against both.
 
 const MAX_BODY = 1024 * 1024;
-const CAMERA_FIELDS = { _id: 0, latestSnapshot: 0 };
+// Cameras may live in a database shared with DataQ Analyzer, whose camera
+// documents also hold device credentials and app settings. Only these fields
+// ever leave the API (whitelist, never a blacklist).
+const CAMERA_FIELDS = {
+  _id: 0, serialNumber: 1, name: 1, location: 1, model: 1, labels: 1, address: 1, ipAddress: 1,
+  connected: 1, firstSeen: 1, lastSeen: 1, 'deviceStatus.connected': 1, 'deviceStatus.address': 1,
+  'deviceStatus.lastSeen': 1,
+};
+// Archived (removed) cameras in Analyzer's data are not listed.
+const ACTIVE = { $or: [{ archivedAt: { $exists: false } }, { archivedAt: null }] };
+
+// One camera shape for both dataq-store and Analyzer documents.
+function cameraJson(c) {
+  return {
+    serialNumber: c.serialNumber,
+    name: c.name || c.serialNumber,
+    location: c.location ?? '',
+    model: c.model ?? '',
+    labels: c.labels ?? [],
+    address: c.address || c.deviceStatus?.address || c.ipAddress || '',
+    connected: c.connected ?? c.deviceStatus?.connected ?? false,
+    firstSeen: c.firstSeen ?? null,
+    lastSeen: c.lastSeen ?? c.deviceStatus?.lastSeen ?? null,
+  };
+}
+
+// Latest snapshot: dataq-store keeps it in `latestImage`; an Analyzer camera
+// document has a base64 string in `latestSnapshot` (left untouched).
+function latestSnapshotOf(c) {
+  if (c?.latestImage?.image) return c.latestImage;
+  if (typeof c?.latestSnapshot === 'string' && c.latestSnapshot) {
+    return { image: c.latestSnapshot.replace(/^data:image\/\w+;base64,/, ''), timestamp: c.latestSnapshotTimestamp ?? null,
+      rotation: c.rotation ?? 0, aspectRatio: c.aspectRatio ?? '16:9' };
+  }
+  return null;
+}
 
 class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -54,8 +89,9 @@ function authorized(req, tokens) {
   });
 }
 
-function bufferOf(binary) {
-  return Buffer.isBuffer(binary) ? binary : Buffer.from(binary.buffer);
+function bufferOf(image) {
+  if (typeof image === 'string') return Buffer.from(image, 'base64');
+  return Buffer.isBuffer(image) ? image : Buffer.from(image.buffer);
 }
 
 function snapshotJson(s) {
@@ -68,10 +104,10 @@ function snapshotJson(s) {
 }
 
 // Hide internal fields. Mongo can't mix inclusion and exclusion (except _id),
-// so with an inclusion projection only _id is excluded.
+// so with an inclusion projection only _id is excluded. updatedAt/__v come from Analyzer.
 function projectionOf(requested = {}) {
   const inclusive = Object.entries(requested).some(([k, v]) => k !== '_id' && (v === 1 || v === true));
-  return inclusive ? { ...requested, _id: 0 } : { _id: 0, createdAt: 0, ...requested };
+  return inclusive ? { ...requested, _id: 0 } : { _id: 0, createdAt: 0, updatedAt: 0, __v: 0, ...requested };
 }
 
 function epochMs(value, name) {
@@ -91,21 +127,23 @@ export function createApi(store, config, stats) {
     })],
 
     ['GET', /^\/api\/cameras$/, true, async () => {
-      const cameras = await store.cameras.find({}, { projection: CAMERA_FIELDS }).sort({ name: 1, serialNumber: 1 }).toArray();
-      return { success: true, data: cameras.map((c) => ({ ...c, name: c.name || c.serialNumber })) };
+      const cameras = await store.cameras.find(ACTIVE, { projection: CAMERA_FIELDS }).sort({ name: 1, serialNumber: 1 }).toArray();
+      return { success: true, data: cameras.map(cameraJson) };
     }],
 
     ['GET', /^\/api\/cameras\/([^/]+)$/, true, async (_req, [serial]) => {
-      const camera = await store.cameras.findOne({ serialNumber: serial.toUpperCase() }, { projection: CAMERA_FIELDS });
+      const camera = await store.cameras.findOne({ serialNumber: serial.toUpperCase(), ...ACTIVE }, { projection: CAMERA_FIELDS });
       if (!camera) throw new HttpError(404, 'Camera not found');
-      return { success: true, data: camera };
+      return { success: true, data: cameraJson(camera) };
     }],
 
     ['GET', /^\/api\/cameras\/([^/]+)\/snapshot(\.jpg)?$/, true, async (_req, [serial, jpg], res) => {
-      const camera = await store.cameras.findOne({ serialNumber: serial.toUpperCase() }, { projection: { latestSnapshot: 1 } });
-      if (!camera?.latestSnapshot) throw new HttpError(404, 'No snapshot available');
-      if (jpg) return sendJpeg(res, bufferOf(camera.latestSnapshot.image));
-      return { success: true, data: snapshotJson(camera.latestSnapshot) };
+      const camera = await store.cameras.findOne({ serialNumber: serial.toUpperCase() }, { projection: {
+        latestImage: 1, latestSnapshot: 1, latestSnapshotTimestamp: 1, rotation: 1, aspectRatio: 1 } });
+      const snapshot = latestSnapshotOf(camera);
+      if (!snapshot) throw new HttpError(404, 'No snapshot available');
+      if (jpg) return sendJpeg(res, bufferOf(snapshot.image));
+      return { success: true, data: snapshotJson(snapshot) };
     }],
 
     // Snapshot history (metadata only); fetch an image with /api/snapshots/<id>.jpg

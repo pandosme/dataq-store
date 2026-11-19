@@ -34,7 +34,7 @@ dataq-store has an API.
 |---|---|---|
 | `pathevents` | One document per DataQ path, stored exactly as published, plus `serial` and `createdAt` | TTL on `createdAt`, `PATH_RETENTION_DAYS` (default 365) |
 | `snapshots` | Snapshot history: `{serial, timestamp, image: <binary JPEG>, rotation, aspectRatio}` | TTL on `timestamp`, `SNAPSHOT_RETENTION_DAYS` (default 90) |
-| `cameras` | One document per camera: metadata from `connect`, `lastSeen`, `latestSnapshot` | kept |
+| `cameras` | One document per camera: metadata from `connect`, `lastSeen`, `latestImage` | kept |
 
 Design choices:
 
@@ -42,8 +42,10 @@ Design choices:
 - **`timestamp` stays in epoch ms.** Grafana's `${__from}`/`${__to}` are epoch ms too.
 - **JPEGs are stored as binary**, which is 25% smaller than base64. The API converts back to base64
   for Grafana. No GridFS: snapshots are about 50 kB.
-- **Ingest is idempotent.** Paths are unique on `(serial, id, timestamp)`, so an MQTT QoS 1
-  redelivery is not stored twice.
+- **Ingest is idempotent.** A path with DataQ's tracking `id` is unique on `(serial, id, timestamp)`,
+  using a partial unique index. A path without an `id`, as in DataQ Analyzer's history, is recognised on
+  `(serial, timestamp, class, bx, by)`, because DataQ can give different objects the same timestamp.
+  An MQTT QoS 1 redelivery is therefore not stored twice. Messages are stored one at a time, in order.
 
 **Expected size:** a busy camera produces about 1,700 paths per day at about 1.2 kB each, roughly
 2 MB per camera per day before MongoDB's compression. Snapshots add about 50 kB each.

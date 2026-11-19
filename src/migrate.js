@@ -5,13 +5,14 @@
 // The target is the service's own MONGO_URL / MONGO_DB, so inside the container
 // (docker compose run --rm dataq-store node src/migrate.js ...) it writes to the
 // database dataq-store uses. Safe to re-run: paths are upserted on
-// (serial, id, timestamp), so anything already present is skipped.
+// identity (see identity.js), so anything already present is skipped.
 //
 // --format analyzer  source is a DataQ Analyzer database (default)
 // --format store     source is another dataq-store database
 import { parseArgs } from 'node:util';
 import { MongoClient, Binary } from 'mongodb';
 import { connectDb } from './db.js';
+import { pathUpsert } from './identity.js';
 import { setLogLevel } from './log.js';
 
 setLogLevel(process.env.LOG_LEVEL || 'info');
@@ -56,11 +57,9 @@ function toPathDoc(src) {
   return doc;
 }
 
-function pathUpsert(doc) {
-  const identity = { serial: doc.serial, id: doc.id ?? null, timestamp: doc.timestamp ?? null };
-  const insert = { ...doc };
-  for (const k of Object.keys(identity)) delete insert[k];
-  return { updateOne: { filter: identity, update: { $setOnInsert: insert }, upsert: true } };
+function upsertOp(doc) {
+  const { filter, update } = pathUpsert(doc);
+  return { updateOne: { filter, update, upsert: true } };
 }
 
 async function migratePaths(source, store) {
@@ -92,7 +91,7 @@ async function migratePaths(source, store) {
     // TTL would delete these at once; don't copy them.
     if (cutoff && doc.createdAt < cutoff) { stats.expired++; continue; }
     if (!oldest || doc.createdAt < oldest) oldest = doc.createdAt;
-    ops.push(pathUpsert(doc));
+    ops.push(upsertOp(doc));
     if (ops.length >= BATCH) await flush();
     if (stats.read % 50000 === 0) console.log('  paths read', stats.read);
   }
@@ -118,8 +117,8 @@ function toCamera(src, format) {
       rotation: src.rotation || 0,
       aspectRatio: src.aspectRatio || '16:9',
     };
-  } else if (format === 'store' && src.latestSnapshot?.image) {
-    snapshot = src.latestSnapshot;
+  } else if (format === 'store' && (src.latestImage?.image || src.latestSnapshot?.image)) {
+    snapshot = src.latestImage?.image ? src.latestImage : src.latestSnapshot; // latestSnapshot: dataq-store 0.1.0
   }
   return { serialNumber, meta, snapshot, archived: Boolean(src.archivedAt) };
 }
@@ -141,9 +140,9 @@ async function migrateCameras(source, store, format) {
     );
     if (cam.snapshot) {
       await store.cameras.updateOne(
-        { serialNumber: cam.serialNumber, $or: [{ latestSnapshot: { $exists: false } },
-          { 'latestSnapshot.timestamp': { $lt: cam.snapshot.timestamp } }] },
-        { $set: { latestSnapshot: cam.snapshot } },
+        { serialNumber: cam.serialNumber, $or: [{ latestImage: { $exists: false } },
+          { 'latestImage.timestamp': { $lt: cam.snapshot.timestamp } }] },
+        { $set: { latestImage: cam.snapshot } },
       );
     }
     stats.written++;

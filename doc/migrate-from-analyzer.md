@@ -1,11 +1,52 @@
 # Replacing DataQ Analyzer with dataq-store
 
-This guide moves path history from DataQ Analyzer to dataq-store and reuses the MongoDB server
-Analyzer already uses. dataq-store gets its own database on that server, and Analyzer's database is
-left untouched until you delete it.
+There are two ways to keep Analyzer's history:
 
-`src/migrate.js` does the copying. It is safe to run several times: paths are upserted on
-`(serial, id, timestamp)`, so anything already present is skipped.
+- **A. Use Analyzer's database directly (simplest).** Point dataq-store at Analyzer's own database.
+  Nothing is copied, and you can still go back to Analyzer.
+- **B. Copy it into a separate database.** dataq-store gets its own database on the same server, and
+  Analyzer's database is never written to.
+
+## A. Use Analyzer's database directly
+
+dataq-store understands Analyzer's documents:
+- `pathevents` has the same format.
+- In `cameras` it reads Analyzer's `name`, `location`, `deviceStatus` and its base64 `latestSnapshot`.
+- It never returns camera credentials or other Analyzer settings. The camera API uses a field
+  whitelist.
+- It writes its latest image to its own field, `latestImage`, so Analyzer's fields stay as they were.
+- Archived cameras are not listed.
+
+Steps:
+
+1. Create a user with `readWrite` on Analyzer's database (see step 1 below, with `dataq-analyzer`
+   instead of `dataq-store`).
+2. Check the oldest path, and set `PATH_RETENTION_DAYS` so the TTL doesn't delete history you want
+   to keep (`0` = keep forever).
+3. Stop Analyzer.
+4. Remove duplicate paths, which Analyzer may have stored on MQTT redeliveries. Dedupe only removes
+   copies whose content is identical; different paths that share a timestamp are kept. Run a dry run first,
+   and keep a backup:
+   ```bash
+   docker compose run --rm -e MONGO_URL='<url>' -e MONGO_DB=dataq-analyzer dataq-store node src/dedupe.js --dry-run
+   docker compose run --rm -v "$PWD/backups:/backups" -e MONGO_URL='<url>' -e MONGO_DB=dataq-analyzer \
+     dataq-store node src/dedupe.js --backup /backups/dedupe.jsonl
+   ```
+   If you skip this, dataq-store still starts, with a non-unique index and a warning in the log. Run
+   dedupe later and restart to get the unique index.
+5. Set `MONGO_URL` and `MONGO_DB=dataq-analyzer` in `.env`, and start dataq-store.
+6. If dataq-store had already run with its own database, copy the gap from it with
+   `src/migrate.js --format store`, as in section B step 3.5.
+
+To go back, stop dataq-store and start Analyzer. Its data and fields are intact.
+
+## B. Copy into a separate database
+
+This moves the path history into a new `dataq-store` database on the MongoDB server Analyzer already
+uses. Analyzer's database is left untouched until you delete it.
+
+`src/migrate.js` does the copying. It is safe to run several times: paths are upserted on their
+identity (see `src/identity.js`), so anything already present is skipped.
 
 **What is copied:**
 
@@ -22,7 +63,7 @@ left untouched until you delete it.
 - Paths older than `PATH_RETENTION_DAYS`. The TTL index would delete them immediately anyway. Set it
   to `0` before migrating if you want to keep everything.
 
-## 1. Create a database user for dataq-store
+### 1. Create a database user for dataq-store
 
 Run this with an admin user on the MongoDB server. You are prompted for the new password.
 
@@ -41,7 +82,7 @@ Passwords in a MongoDB URL must be URL-encoded. Encode them like this:
 python3 -c 'import urllib.parse,getpass; print(urllib.parse.quote(getpass.getpass(), safe=""))'
 ```
 
-## 2. Dry run
+### 2. Dry run
 
 The dry run reads everything and writes nothing, not even indexes. It reports how many paths would be
 inserted or are already there, how many are invalid, how many are too old for the retention, and the
@@ -54,7 +95,7 @@ docker compose run --rm \
     --from 'mongodb://admin:<pw>@<host>:27017/?authSource=admin' --from-db dataq-analyzer --dry-run
 ```
 
-## 3. Switch over
+### 3. Switch over
 
 dataq-store and Analyzer can receive the same MQTT messages at the same time. You can therefore copy
 the history while both run, and only stop Analyzer at the end.
@@ -79,7 +120,7 @@ dataq-store uses a fixed `MQTT_CLIENT_ID` with a persistent QoS 1 session, so th
 messages while dataq-store is stopped and delivers them when it is back. Mosquitto keeps that queue
 in memory unless `persistence true` is set, so don't restart the broker during the switch.
 
-## 4. Afterwards
+### 4. Afterwards
 
 - In Grafana, remove the Analyzer datasource and its copy of the dashboard.
 - Once you are satisfied, drop Analyzer's database (`dataq-analyzer`) and delete the bundled

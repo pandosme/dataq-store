@@ -65,9 +65,9 @@ assert.equal(cam1.password, undefined, 'camera credentials must not be copied');
 assert.equal(cam1.username, undefined);
 assert.equal(cam1.address, '10.0.0.1');
 assert.equal(cam1.mqttTopic, undefined);
-assert.ok(Buffer.from(cam1.latestSnapshot.image.buffer).equals(jpeg), 'base64 snapshot became binary');
-assert.equal(cam1.latestSnapshot.aspectRatio, '2:1');
-assert.equal(cams[1].latestSnapshot.rotation, 90);
+assert.ok(Buffer.from(cam1.latestImage.image.buffer).equals(jpeg), 'base64 snapshot became binary');
+assert.equal(cam1.latestImage.aspectRatio, '2:1');
+assert.equal(cams[1].latestImage.rotation, 90);
 
 const snaps = await target.collection('snapshots').find().toArray();
 assert.equal(snaps.length, 1, 'only snapshots within retention');
