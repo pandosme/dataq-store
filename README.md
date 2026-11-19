@@ -94,20 +94,75 @@ MONGO_URL=mongodb://dataq-store:<password>@mongo.example:27017/dataq-store?authS
 
 ### Grafana you already run
 
-1. Install the plugins **Infinity** (`yesoreyeram-infinity-datasource`), **Business Charts**
-   (`volkovlabs-echarts-panel`) and **Business Text** (`marcusolsson-dynamictext-panel`).
-   With Docker, list them in `GF_PLUGINS_PREINSTALL`.
-2. Add the datasource. Either copy
-   [`grafana/provisioning/datasources/dataq-store.yaml`](grafana/provisioning/datasources/dataq-store.yaml)
-   and set `DATAQ_STORE_URL` and `DATAQ_STORE_TOKEN` in Grafana's environment, or create it in the UI:
-   - type: **Infinity**
-   - uid: `dataq-store`
-   - authentication: **Bearer token**
-   - allowed hosts: your dataq-store URL
-3. Import [`grafana/provisioning/dashboards/dataq-scene.json`](grafana/provisioning/dashboards/dataq-scene.json),
-   or provision it.
+Grafana never talks to MongoDB. The dashboard reads everything from dataq-store's REST API
+through the Infinity datasource, using a bearer token:
 
-If your datasource has a different uid, rebuild the dashboard for it; see [grafana/README.md](grafana/README.md).
+```text
+dataq-store (REST) ◀── Infinity datasource "dataq-store" ◀── DataQ Scene dashboard
+                          (bearer token)                      (Business Charts + Business Text)
+```
+
+Deploying takes three steps: install the plugins, add the datasource, then load the dashboard.
+
+#### 1. Install the plugins
+
+All three are signed and in Grafana's plugin catalog, so no unsigned-plugin setting is needed.
+
+| Plugin | Used for |
+|---|---|
+| Infinity (`yesoreyeram-infinity-datasource`) | The datasource that calls the dataq-store API |
+| Business Charts (`volkovlabs-echarts-panel`) | Flow, Dwell and Placement panels |
+| Business Text (`marcusolsson-dynamictext-panel`) | Objects per label table |
+
+With Docker, list them in the Grafana container's environment and recreate the container:
+
+```yaml
+GF_PLUGINS_PREINSTALL: volkovlabs-echarts-panel,yesoreyeram-infinity-datasource,marcusolsson-dynamictext-panel
+```
+
+Otherwise run `grafana cli plugins install <id>` for each one, then restart Grafana.
+
+#### 2. Add the datasource
+
+The dashboard expects an Infinity datasource with **uid `dataq-store`**. Add it in one of two ways:
+
+- **Provisioning:**
+  1. Copy [`grafana/provisioning/datasources/dataq-store.yaml`](grafana/provisioning/datasources/dataq-store.yaml)
+     into Grafana's `provisioning/datasources/` folder.
+  2. Set two variables in Grafana's environment:
+     - `DATAQ_STORE_URL`: the dataq-store base URL, for example `http://dataq-store.example:3310`.
+       The Grafana *server* must be able to reach it, because Infinity calls it server-side.
+     - `DATAQ_STORE_TOKEN`: one of the tokens in dataq-store's `API_TOKENS`.
+- **UI:** Connections → Add new connection → Infinity, with these settings:
+  - uid: `dataq-store`
+  - authentication: **Bearer token**, set to one of the `API_TOKENS`
+  - allowed hosts: your dataq-store URL. Infinity won't send the token to any other host.
+
+#### 3. Load the dashboard
+
+The dashboard is [`grafana/provisioning/dashboards/dataq-scene.json`](grafana/provisioning/dashboards/dataq-scene.json)
+(uid `dataq-scene`). Load it in one of two ways:
+
+- **Import:** Dashboards → New → Import, then upload the file. This is simplest for a one-off.
+- **Provision:** copy the JSON file and its provider
+  [`grafana/provisioning/dashboards/dataq-store.yaml`](grafana/provisioning/dashboards/dataq-store.yaml)
+  into Grafana's `provisioning/dashboards/` folder. The provider puts the dashboard in folder **DataQ**
+  and allows UI edits. Grafana re-reads the folder about every 10 seconds, so updating later is just copying a new JSON.
+
+If your datasource has a different uid, or you need a different dashboard uid (for example to keep
+existing links working), rebuild the JSON rather than editing it by hand:
+
+```bash
+python3 grafana/build-dashboard.py --ds-uid <datasource-uid> --uid <dashboard-uid> --out /tmp/dataq-scene.json
+```
+
+The generator embeds `common.js`, `flow-panel.js`, `heat-panel.js` and the `label-table.*` files, so
+make changes there and rebuild; see [grafana/README.md](grafana/README.md).
+
+Only plugin or environment changes need a Grafana restart. A provisioned dashboard updates on its own.
+
+> **Provisioned dashboards allow UI edits, but a file copy overwrites them.** If someone saves changes
+> in Grafana, the next deploy of the JSON replaces those changes. Make lasting changes in the source files.
 
 ## Configuration
 

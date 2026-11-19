@@ -35,7 +35,16 @@ After clicking a box, drag a rectangle on the Flow panel. The rectangle is store
 - **Birth:** `bx`/`by` inside the rectangle.
 - **Death:** `bx+dx` / `by+dy` inside the rectangle, using `$expr`. That sum is the path's last point.
 
-All three panels draw the active areas as dashed rectangles. Areas are rectangles only, because a
+To change an area later, edit it on the Flow panel:
+- **Move:** drag the box. It keeps its size and is pushed back inside the image if dragged past an edge.
+- **Resize:** drag one of its four corner handles. A box can't be turned inside out: the opposite corner
+  stays fixed, and the box is at least 10 px in each direction.
+
+The new rectangle is written to the area variable on release, and the panels re-query. This works
+because each area is drawn as a draggable ECharts graphic group, separate from the brush used to draw new
+areas.
+
+All three panels draw the active areas as dashed rectangles. Only Flow lets you edit them. Areas are rectangles only, because a
 polygon can't be tested in the database query: `bx`/`by` aren't stored as a geo point.
 
 ## Pieces
