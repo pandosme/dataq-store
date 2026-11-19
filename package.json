@@ -1,0 +1,20 @@
+{
+  "name": "dataq-store",
+  "version": "0.1.0",
+  "description": "Stores DataQ paths and snapshots from MQTT in MongoDB and serves them read-only to Grafana",
+  "type": "module",
+  "main": "src/index.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test test/*.test.js",
+    "test:e2e": "test/e2e/run.sh && test/e2e/migrate.sh"
+  },
+  "dependencies": {
+    "mongodb": "^6.10.0",
+    "mqtt": "^5.10.0"
+  },
+  "license": "MIT"
+}

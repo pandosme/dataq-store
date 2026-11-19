@@ -1,0 +1,75 @@
+# dataq-store API
+
+The API is read-only and listens on port `3310`. Every endpoint except `/api/health` needs
+`Authorization: Bearer <token>`, where the token is one of the values in `API_TOKENS`.
+
+The endpoints and response shapes are the same as in the DataQ Analyzer API. The Grafana dashboard
+uses the `/api/cameras`, `/snapshot`, `/paths/query` and `/paths/aggregate` endpoints, so it works
+unchanged against both. Responses are wrapped as `{"success": true, "data": ...}`; errors are
+`{"success": false, "error": "..."}`.
+
+## Cameras
+
+| Method and path | Returns |
+|---|---|
+| `GET /api/cameras` | All cameras: `serialNumber`, `name`, `location`, `model`, `address`, `labels`, `connected`, `firstSeen`, `lastSeen` |
+| `GET /api/cameras/<serial>` | One camera |
+| `GET /api/cameras/<serial>/snapshot` | Latest snapshot: `image` (base64 JPEG), `timestamp`, `rotation`, `aspectRatio` |
+| `GET /api/cameras/<serial>/snapshot.jpg` | Latest snapshot as `image/jpeg` |
+| `GET /api/cameras/<serial>/snapshots?from=&to=&limit=` | Snapshot history, metadata only, newest first. `from`/`to` are epoch ms or ISO dates; `limit` is at most 1000, default 100 |
+| `GET /api/snapshots/<id>.jpg` | One snapshot from the history as `image/jpeg` (without `.jpg`: JSON with base64) |
+
+A camera appears automatically the first time it publishes a connect, image or path message.
+
+## Paths
+
+Path documents are stored exactly as DataQ publishes them. The fields are described in
+[doc/path-data-structure.md](doc/path-data-structure.md) and include `class`, `timestamp` (epoch ms at
+birth), `dx`, `dy`, `bx`, `by`, `age`, `dwell` and `path[]`. `_id` and `createdAt` are never returned.
+
+### `POST /api/paths/query`
+
+```json
+{
+  "query":   { "serial": "B8A44FF48F8F", "class": {"$in": ["Car"]}, "timestamp": {"$gte": 1763500000000} },
+  "options": { "sort": {"timestamp": -1}, "limit": 2000, "skip": 0, "projection": {"class": 1, "path": 1} }
+}
+```
+
+`limit` defaults to 100 and is capped at `API_MAX_RESULTS`, which defaults to 50000.
+
+### `POST /api/paths/count`
+
+The body is `{"query": {...}}`. The response is `{"data": {"count": n}}`.
+
+### `POST /api/paths/aggregate`
+
+The body is `{"pipeline": [...]}`. A `$limit` of `API_MAX_RESULTS` is appended to every pipeline.
+
+```json
+{"pipeline": [
+  {"$match": {"serial": "B8A44FF48F8F"}},
+  {"$group": {"_id": {"$getField": "class"}, "total": {"$sum": 1}}},
+  {"$sort": {"total": -1}}
+]}
+```
+
+In Grafana, write `{"$getField": "class"}` instead of `"$class"`. Grafana replaces `$class` with the
+dashboard's Label variable before the query is sent.
+
+### What is rejected
+
+Queries and pipelines must be read-only and stay in the paths collection. A request that contains any
+of the following operators, at any depth, is rejected with `400`:
+
+- `$out`, `$merge`
+- `$where`, `$function`, `$accumulator`
+- `$lookup`, `$graphLookup`, `$unionWith`
+- `$collStats`, `$indexStats`, `$currentOp`, and the other admin stages
+
+Every query runs with `maxTimeMS` = `API_MAX_TIME_MS`, which defaults to 30000.
+
+## Health
+
+`GET /api/health` needs no token. It returns `mqttConnected`, message counters (`stored`, `duplicate`,
+`skipped`, `invalid`, `error`), `lastStoredAt` and `startedAt`.

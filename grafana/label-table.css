@@ -1,0 +1,26 @@
+/* Font size for the "Objects per label" table: change it here and rebuild. */
+.label-table {
+  font-size: 1.6rem;
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.label-table th,
+.label-table td {
+  padding: 0.35em 0.8em;
+  text-align: right;
+  border-bottom: 1px solid rgba(128, 128, 128, 0.25);
+}
+.label-table th:first-child,
+.label-table td:first-child {
+  text-align: left;
+}
+.label-table th {
+  font-weight: 500;
+  opacity: 0.8;
+}
+.label-table tfoot td {
+  font-weight: 600;
+  border-top: 2px solid rgba(128, 128, 128, 0.5);
+  border-bottom: none;
+}

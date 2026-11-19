@@ -1,0 +1,11 @@
+# Throwaway MongoDB + Mosquitto for test/e2e/run.sh. Not for production.
+name: dataq-store-e2e
+services:
+  mongo:
+    image: mongo:8
+    ports: ["127.0.0.1:27117:27017"]
+    tmpfs: [/data/db]
+  mosquitto:
+    image: eclipse-mosquitto:2
+    ports: ["127.0.0.1:18830:1883"]
+    command: sh -c 'printf "listener 1883\nallow_anonymous true\n" > /tmp/m.conf && exec mosquitto -c /tmp/m.conf'

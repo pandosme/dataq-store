@@ -1,0 +1,80 @@
+# DataQ Scene dashboard
+
+The dashboard is called **DataQ Scene**. It is uid `dataq-scene` against dataq-store, and uid `dataq-flow` in the DataQ Analyzer variant. It has three scene panels, each drawn over the camera's latest snapshot, plus a stats table:
+
+- **Flow:** the DataQ Flow view (`web/src/components/FlowHeatmap.jsx`) rebuilt. It draws one polyline per path,
+  coloured by class, with green entry and red exit dots.
+- **Dwell:** a heatmap of where objects spend time, using the sum of `path[].d`, the seconds stayed at a
+  sample before moving.
+- **Placement:** a heatmap of where objects move, using distance travelled. DataQ samples a point only
+  after about 5% of the view (~50 units) of movement, so each segment between samples is interpolated
+  into the grid rather than counting only the raw sample points.
+
+How the heatmaps are built:
+- **Grid:** 100×100, smoothed with a 3-pass box blur. The colour scale tops out at the 99th
+  percentile, so one hotspot doesn't wash out the rest.
+- **Data:** they reuse the Flow panel's query results through the `-- Dashboard --` datasource. DataQ is queried once,
+  and all filters apply to all three panels. The heatmaps are therefore capped by **Max paths** as well.
+
+- **Objects per label:** a Business Text panel (`marcusolsson-dynamictext-panel`) that renders Label, Total, Left, Right, Up and Down as an HTML table, plus a sum row. The built-in table panel has no font-size option, which is why it is not used.
+  - Template `label-table.hbs`, `sum` helper in `label-table.helpers.js`, styling and **font size** in `label-table.css`.
+  - It is counted in DataQ through `POST /api/paths/aggregate`, so it covers every matching path, not just the Max paths sample.
+  - It uses every filter except Direction, because its columns are the directions.
+  - Left means `dx<0`, Right `dx>0`, Up `dy<0` and Down `dy>0`. A path is counted once horizontally and once vertically.
+
+**Filters:** Camera, Label, Direction (sign of `dx`/`dy`), Min age, Min dwell, Max paths, Line opacity
+and the time picker.
+
+**Birth / death areas:** the Flow panel's toolbar, at top right, has three buttons:
+- **green box:** draw a birth area
+- **red box:** draw a death area
+- **✕:** clear both areas
+
+After clicking a box, drag a rectangle on the Flow panel. The rectangle is stored in the hidden variables
+`$birthArea` and `$deathArea` as a Mongo query fragment, so DataQ applies it before Max paths:
+- **Birth:** `bx`/`by` inside the rectangle.
+- **Death:** `bx+dx` / `by+dy` inside the rectangle, using `$expr`. That sum is the path's last point.
+
+All three panels draw the active areas as dashed rectangles. Areas are rectangles only, because a
+polygon can't be tested in the database query: `bx`/`by` aren't stored as a geo point.
+
+## Pieces
+
+| File | What it is |
+|---|---|
+| `common.js` | Shared prelude: frame lookup, snapshot background, aspect-fit box |
+| `flow-panel.js` | Flow panel (ECharts option code for Business Charts) |
+| `heat-panel.js` | Dwell / Placement heatmap. `MODE` is injected by the generator |
+| `label-table.hbs` / `.helpers.js` / `.css` | Objects per label panel: template, sum helper, styling and font size |
+| `build-dashboard.py` | Generates the dashboard JSON with the JS, template and CSS embedded |
+| `provisioning/dashboards/dataq-scene.json` | Generated dashboard for dataq-store (uid `dataq-scene`, datasource uid `dataq-store`) |
+| `provisioning/datasources/dataq-store.yaml` | Infinity datasource, URL and token from `DATAQ_STORE_URL` / `DATAQ_STORE_TOKEN` |
+| `provisioning/dashboards/dataq-store.yaml` | Dashboard provider (folder **DataQ**, UI edits allowed) |
+
+Plugins:
+- `yesoreyeram-infinity-datasource` (Infinity)
+- `volkovlabs-echarts-panel` (Business Charts)
+- `marcusolsson-dynamictext-panel` (Business Text)
+
+## Queries
+
+- **A**: `POST /api/paths/query`. Filters on `serial`, on `class $in ${class:json}`, and on
+  `timestamp` between `${__from}` and `${__to}` (epoch ms). Sorted newest first, limited to `${limit}`,
+  and projects only `class` and `path`.
+- **B**: `GET /api/cameras/${serial}/snapshot`. Returns `image` (raw base64 JPEG), `aspectRatio` and `rotation`.
+- **S** (Objects per label): `POST /api/paths/aggregate`. It groups on `{"$getField": "class"}` because
+  Grafana would replace `"$class"` with the Label variable.
+- **Camera variable**: `GET /api/cameras`. `name` is the text, `serialNumber` is the value.
+
+## Building
+
+Edit the `.js`, `.hbs` or `.css` sources, never the generated JSON. Then rebuild:
+
+```bash
+python3 grafana/build-dashboard.py                    # dataq-store: provisioning/dashboards/dataq-scene.json
+python3 grafana/build-dashboard.py --ds-uid <uid>     # your Infinity datasource has another uid
+python3 grafana/build-dashboard.py --ds-uid dataq-api --uid dataq-flow \
+    --title "DataQ Scene" --out /tmp/dataq-flow.json  # DataQ Analyzer variant
+```
+
+Grafana re-reads provisioned dashboards every 10 s by default.

@@ -1,0 +1,52 @@
+// All configuration comes from environment variables (see .env.example).
+
+function int(name, fallback) {
+  const raw = process.env[name];
+  if (raw === undefined || raw === '') return fallback;
+  const value = Number.parseInt(raw, 10);
+  if (Number.isNaN(value)) throw new Error(`${name} must be an integer, got "${raw}"`);
+  return value;
+}
+
+function list(name) {
+  return (process.env[name] || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+export function loadConfig() {
+  const config = {
+    mqtt: {
+      url: process.env.MQTT_URL || 'mqtt://localhost:1883',
+      username: process.env.MQTT_USERNAME || undefined,
+      password: process.env.MQTT_PASSWORD || undefined,
+      clientId: process.env.MQTT_CLIENT_ID || `dataq-store-${Math.random().toString(16).slice(2, 10)}`,
+      // DataQ publishes on <prefix>/path/<serial>, <prefix>/image/<serial>, <prefix>/connect/<serial>.
+      topicPrefix: (process.env.MQTT_TOPIC_PREFIX || 'dataq').replace(/\/+$/, ''),
+    },
+    mongo: {
+      url: process.env.MONGO_URL || 'mongodb://localhost:27017',
+      db: process.env.MONGO_DB || 'dataq-store',
+    },
+    api: {
+      port: int('PORT', 3310),
+      // Bearer tokens accepted by the read-only API. At least one is required.
+      tokens: list('API_TOKENS'),
+      maxResults: int('API_MAX_RESULTS', 50000),
+      maxTimeMs: int('API_MAX_TIME_MS', 30000),
+    },
+    retention: {
+      // 0 = keep forever.
+      pathDays: int('PATH_RETENTION_DAYS', 365),
+      snapshotDays: int('SNAPSHOT_RETENTION_DAYS', 90),
+    },
+    // Keep every snapshot in the `snapshots` collection, not only the latest per camera.
+    snapshotHistory: (process.env.SNAPSHOT_HISTORY || 'true') !== 'false',
+    logLevel: process.env.LOG_LEVEL || 'info',
+  };
+  if (config.api.tokens.length === 0) {
+    throw new Error('API_TOKENS is empty: set at least one token for the read-only API');
+  }
+  return config;
+}

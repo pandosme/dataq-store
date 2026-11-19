@@ -1,0 +1,15 @@
+# Infinity datasource for dataq-store. URL and token come from the Grafana
+# container's environment (DATAQ_STORE_URL, DATAQ_STORE_TOKEN).
+apiVersion: 1
+datasources:
+  - name: DataQ Store
+    uid: dataq-store
+    type: yesoreyeram-infinity-datasource
+    access: proxy
+    url: $DATAQ_STORE_URL
+    jsonData:
+      auth_method: bearerToken
+      allowedHosts:
+        - $DATAQ_STORE_URL
+    secureJsonData:
+      bearerToken: $DATAQ_STORE_TOKEN

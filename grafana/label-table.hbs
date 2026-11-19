@@ -1,0 +1,27 @@
+<table class="label-table">
+  <thead>
+    <tr><th>Label</th><th>Total</th><th>Left</th><th>Right</th><th>Up</th><th>Down</th></tr>
+  </thead>
+  <tbody>
+    {{#each data}}
+    <tr>
+      <td>{{Label}}</td>
+      <td>{{Total}}</td>
+      <td>{{Left}}</td>
+      <td>{{Right}}</td>
+      <td>{{Up}}</td>
+      <td>{{Down}}</td>
+    </tr>
+    {{/each}}
+  </tbody>
+  <tfoot>
+    <tr>
+      <td>Sum</td>
+      <td>{{sum data "Total"}}</td>
+      <td>{{sum data "Left"}}</td>
+      <td>{{sum data "Right"}}</td>
+      <td>{{sum data "Up"}}</td>
+      <td>{{sum data "Down"}}</td>
+    </tr>
+  </tfoot>
+</table>

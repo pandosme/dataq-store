@@ -1,0 +1,46 @@
+# dataq-store always runs. MongoDB and Grafana are optional profiles:
+#   docker compose up -d                                   # use your own MongoDB/Grafana
+#   docker compose --profile mongo up -d                   # + MongoDB
+#   docker compose --profile mongo --profile grafana up -d # + MongoDB + Grafana
+services:
+  dataq-store:
+    build: .
+    image: dataq-store:latest
+    container_name: dataq-store
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "${PORT:-3310}:3310"
+    environment:
+      PORT: "3310"
+
+  mongo:
+    image: mongo:8
+    container_name: dataq-store-mongo
+    profiles: [mongo]
+    restart: unless-stopped
+    volumes:
+      - mongo-data:/data/db
+
+  # Needs GRAFANA_ADMIN_PASSWORD and DATAQ_STORE_TOKEN in .env (empty admin password = Grafana's
+  # default admin/admin with a forced change at first login).
+  grafana:
+    image: grafana/grafana:13.0.2
+    container_name: dataq-store-grafana
+    profiles: [grafana]
+    restart: unless-stopped
+    ports:
+      - "${GRAFANA_PORT:-3000}:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}
+      GF_PLUGINS_PREINSTALL: yesoreyeram-infinity-datasource,volkovlabs-echarts-panel,marcusolsson-dynamictext-panel
+      DATAQ_STORE_URL: http://dataq-store:3310
+      DATAQ_STORE_TOKEN: ${DATAQ_STORE_TOKEN:-}
+    volumes:
+      - ./grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - grafana-data:/var/lib/grafana
+
+volumes:
+  mongo-data:
+  grafana-data:
