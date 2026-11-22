@@ -4,3 +4,7 @@ node_modules
 grafana
 test
 *.md
+.env.dev
+dev
+deploy
+dev.sh

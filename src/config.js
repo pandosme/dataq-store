@@ -44,6 +44,9 @@ export function loadConfig() {
     // Keep every snapshot in the `snapshots` collection, not only the latest per camera.
     snapshotHistory: (process.env.SNAPSHOT_HISTORY || 'true') !== 'false',
     logLevel: process.env.LOG_LEVEL || 'info',
+    // API only: no MQTT ingest and no index/TTL changes, so a read-only MongoDB user is enough.
+    // For a development instance that reads production's database.
+    readOnly: process.env.READ_ONLY === 'true',
   };
   if (config.api.tokens.length === 0) {
     throw new Error('API_TOKENS is empty: set at least one token for the read-only API');

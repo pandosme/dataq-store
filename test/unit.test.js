@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { assertSafe, assertPipeline, GuardError } from '../src/guard.js';
 import { parseTopic } from '../src/ingest.js';
+import { loadConfig } from '../src/config.js';
 
 test('parseTopic handles the DataQ topic layout', () => {
   assert.deepEqual(parseTopic('dataq/path/b8a44ff48f8f', 'dataq'), { kind: 'path', serial: 'B8A44FF48F8F' });
@@ -37,4 +38,19 @@ test('guard rejects writes, server-side JS and other collections anywhere', () =
   assert.throws(() => assertSafe({ $where: 'sleep(1000)' }), GuardError);
   assert.throws(() => assertPipeline({ $match: {} }), GuardError);
   assert.throws(() => assertPipeline([{ $match: {}, $limit: 1 }]), GuardError);
+});
+
+test('READ_ONLY is off unless set to true', () => {
+  const saved = { ...process.env };
+  try {
+    process.env.API_TOKENS = 't';
+    delete process.env.READ_ONLY;
+    assert.equal(loadConfig().readOnly, false);
+    process.env.READ_ONLY = 'true';
+    assert.equal(loadConfig().readOnly, true);
+    process.env.READ_ONLY = '1';
+    assert.equal(loadConfig().readOnly, false);
+  } finally {
+    process.env = saved;
+  }
 });

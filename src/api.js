@@ -122,7 +122,7 @@ export function createApi(store, config, stats) {
 
   const routes = [
     ['GET', /^\/api\/health$/, false, async () => ({
-      success: true, mqttConnected: stats.mqttConnected, messages: stats.messages,
+      success: true, ...(stats.readOnly ? { readOnly: true } : {}), mqttConnected: stats.mqttConnected, messages: stats.messages,
       lastStoredAt: stats.lastStoredAt, startedAt: stats.startedAt,
     })],
 

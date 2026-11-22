@@ -7,9 +7,9 @@ import { log, setLogLevel } from './log.js';
 const config = loadConfig();
 setLogLevel(config.logLevel);
 
-const stats = { startedAt: new Date(), mqttConnected: false, messages: {}, lastStoredAt: null };
+const stats = { startedAt: new Date(), readOnly: config.readOnly, mqttConnected: false, messages: {}, lastStoredAt: null };
 const store = await connectDb(config);
-const mqttClient = startIngest(store, config, stats);
+const mqttClient = config.readOnly ? null : startIngest(store, config, stats);
 const server = createApi(store, config, stats).listen(config.api.port, () => {
   log.info('API listening', { port: config.api.port });
 });
@@ -17,7 +17,7 @@ const server = createApi(store, config, stats).listen(config.api.port, () => {
 async function shutdown(signal) {
   log.info('Shutting down', { signal });
   server.close();
-  await new Promise((resolve) => mqttClient.end(false, {}, resolve));
+  if (mqttClient) await new Promise((resolve) => mqttClient.end(false, {}, resolve));
   await store.client.close();
   process.exit(0);
 }

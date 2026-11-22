@@ -199,6 +199,49 @@ To replace Analyzer with dataq-store and keep the path history on the same Mongo
 
 ## Development
 
+### Dev stack against production data
+
+`docker-compose.dev.yml` runs a development dataq-store and its own Grafana on this PC. Both read
+production's MongoDB on dart:
+
+- **API:** http://localhost:3311, run from `./src`. Node restarts on every change.
+  It runs with `READ_ONLY=true`, meaning no MQTT ingest and no index or retention changes, and
+  connects as the MongoDB user `dataq-dev`, which has only the `read` role.
+- **Grafana:** http://localhost:3300, with anonymous Admin and only local access.
+  It provisions the repo's `grafana/provisioning/` folder.
+
+```bash
+dev/create-mongo-user.sh   # once: creates read-only user dataq-dev on dart, writes .env.dev (asks for the Mongo admin password)
+./dev.sh up                # build and start
+./dev.sh dashboard         # after editing grafana/*.js|hbs|css: rebuild, Grafana reloads within ~10 s
+./dev.sh logs
+./dev.sh down
+```
+
+### Workflow: dev → GitHub → production
+
+1. Make changes on a branch here and try them in the dev stack.
+2. Merge into `main` and push to GitHub (`pandosme/dataq-store`, private).
+3. On the production host, pull and rebuild:
+
+```bash
+ssh dart /home/fred/docker-services/dataq-store/deploy/update.sh           # deploy origin/main
+ssh dart /home/fred/docker-services/dataq-store/deploy/update.sh --check   # only show what would change
+ssh dart /home/fred/docker-services/dataq-store/deploy/update.sh <commit>  # roll back to <commit>
+```
+
+`deploy/update.sh` rebuilds only what changed:
+- **Backend:** when `src/`, `package*.json`, `Dockerfile` or `docker-compose.yml` change, it runs
+  `docker compose up -d --build` and waits until the health check shows MQTT connected.
+- **Dashboard:** when `grafana/` changes, it builds the dashboard into Grafana's provisioning folder
+  and keeps the old file as `.bak-<stamp>`.
+
+Each deploy is logged in `DEPLOYED`. Site settings (dashboard path, uid and default camera) live in
+the host's git-ignored `deploy.env`; see [deploy/deploy.env.example](deploy/deploy.env.example).
+Never edit tracked files on the production host: `update.sh` refuses to run while it has local edits.
+
+### Tests
+
 ```bash
 npm install
 npm test               # unit tests

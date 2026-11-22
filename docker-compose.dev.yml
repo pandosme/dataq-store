@@ -1,0 +1,44 @@
+# Development stack on the PC: dataq-store (read-only, from ./src with auto-reload) and its own
+# Grafana, against production's MongoDB on dart. Use ./dev.sh, which sets the project name.
+#   API      http://localhost:3311   (READ_ONLY: no MQTT ingest, no index or retention changes)
+#   Grafana  http://localhost:3300   (anonymous Admin, local only)
+# Settings and the MongoDB URL come from .env.dev (see dev/.env.dev.example).
+services:
+  api:
+    build: .
+    image: dataq-store:dev
+    container_name: dataq-store-dev
+    env_file: .env.dev
+    environment:
+      READ_ONLY: "true"
+      PORT: "3310"
+      NODE_ENV: development
+    # Runs the local source; node restarts on every change under src/.
+    command: ["node", "--watch-path=src", "src/index.js"]
+    volumes:
+      - ./src:/app/src:ro
+    ports:
+      - "127.0.0.1:${DEV_API_PORT:-3311}:3310"
+
+  grafana:
+    image: grafana/grafana:13.0.2
+    container_name: dataq-grafana-dev
+    depends_on: [api]
+    ports:
+      - "127.0.0.1:${DEV_GRAFANA_PORT:-3300}:3000"
+    environment:
+      GF_PLUGINS_PREINSTALL: yesoreyeram-infinity-datasource,volkovlabs-echarts-panel,marcusolsson-dynamictext-panel
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/provisioning/dashboards/dataq-scene.json
+      DATAQ_STORE_URL: http://api:3310
+      DATAQ_STORE_TOKEN: ${DATAQ_STORE_TOKEN:?set DATAQ_STORE_TOKEN in .env.dev}
+    # Same provisioning as the repo's default build: rebuild the dashboard and Grafana reloads it.
+    volumes:
+      - ./grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - grafana-dev-data:/var/lib/grafana
+
+volumes:
+  grafana-dev-data:

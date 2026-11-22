@@ -12,7 +12,8 @@ export async function connectDb(config) {
     paths: db.collection('pathevents'),
     snapshots: db.collection('snapshots'),
   };
-  await ensureIndexes(db, collections, config.retention);
+  if (config.readOnly) log.warn('READ_ONLY: no ingest, indexes and retention left as they are', {});
+  else await ensureIndexes(db, collections, config.retention);
   log.info('MongoDB connected', { db: config.mongo.db });
   return { client, db, ...collections };
 }
