@@ -156,7 +156,13 @@ return {
   grid: { left, top, width: w, height: h, containLabel: false },
   xAxis: axis,
   yAxis: { ...axis, inverse: true },
-  graphic: [background, ...editableAreas],
+  graphic: [
+    background,
+    ...editableAreas,
+    ...(paths.length ? [] : [{ type: 'text', left: 'center', top: (img ? 0 : 24) + top + h / 2, silent: true,
+      style: { text: 'No paths for this camera, filters and time range', fill: '#ccc', fontSize: 14,
+               textShadowColor: '#000', textShadowBlur: 4 } }]),
+  ],
   series: [
     ...lineSeries,
     { name: 'Entry', type: 'scatter', symbolSize: 8, itemStyle: { color: '#00ff00' }, data: entries, z: 3, silent: true },

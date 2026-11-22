@@ -14,6 +14,7 @@ here = pathlib.Path(__file__).parent
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument("--ds-uid", default="dataq-store", help="Infinity datasource uid (default dataq-store)")
 ap.add_argument("--uid", default="dataq-scene", help="dashboard uid (default dataq-scene)")
+ap.add_argument("--camera", help="serial number of the camera selected by default (default: first by name)")
 ap.add_argument("--title", default="DataQ Scene", help="dashboard title")
 ap.add_argument("--out", default=str(here / "provisioning" / "dashboards" / "dataq-scene.json"),
                 help="output file")
@@ -95,7 +96,7 @@ DASH_DS = {"type": "datasource", "uid": "-- Dashboard --"}
 def heat_panel(pid, title, mode, x):
     return {
         "id": pid, "type": "volkovlabs-echarts-panel", "title": title,
-        "gridPos": {"x": x, "y": 20, "w": 12, "h": 14},
+        "gridPos": {"x": x, "y": 15, "w": 12, "h": 15},
         "datasource": DASH_DS,
         "targets": [{"refId": "A", "datasource": DASH_DS, "panelId": 1}],
         "options": echarts(code("heat-panel.js", mode=mode)),
@@ -122,6 +123,7 @@ dashboard = {
         {
             "name": "serial", "label": "Camera", "type": "query", "datasource": DS,
             "refresh": 1, "sort": 1,
+            **({"current": {"text": args.camera, "value": args.camera}} if args.camera else {}),
             "query": {"queryType": "infinity", "refId": "variable",
                       "infinityQuery": infinity("variable", "/api/cameras", "data", [
                           {"selector": "name", "text": "__text", "type": "string"},
@@ -169,7 +171,7 @@ dashboard = {
     "panels": [
         {
             "id": 1, "type": "volkovlabs-echarts-panel", "title": "Flow — ${serial:text}",
-            "gridPos": {"x": 0, "y": 0, "w": 24, "h": 20},
+            "gridPos": {"x": 0, "y": 0, "w": 12, "h": 15},
             "datasource": DS,
             "targets": [
                 infinity("A", "/api/paths/query", "data", [
@@ -191,7 +193,7 @@ dashboard = {
             # Font size and layout are in label-table.css.
             "id": 4, "type": "marcusolsson-dynamictext-panel",
             "title": "Objects per label (all matching paths; Direction filter not applied)",
-            "gridPos": {"x": 0, "y": 34, "w": 24, "h": 9},
+            "gridPos": {"x": 12, "y": 0, "w": 12, "h": 15},
             "datasource": DS,
             "targets": [infinity("S", "/api/paths/aggregate", "data", [
                 {"selector": "_id", "text": "Label", "type": "string"},

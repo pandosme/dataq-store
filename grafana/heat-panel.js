@@ -104,6 +104,6 @@ return {
     { type: 'rect', right: 40, top: 8, silent: true, shape: { width: legendW, height: 10 },
       style: { fill: { type: 'linear', x: 0, y: 0, x2: 1, y2: 0, colorStops: STOPS.map(([o, r, g, b]) => ({ offset: o, color: `rgb(${r},${g},${b})` })) } } },
     { type: 'text', right: 8, top: 6, silent: true, style: { text: 'high', fill: '#ccc', fontSize: 11 } },
-    ...(nz.length ? [] : [{ type: 'text', left: 'center', top: 'middle', style: { text: 'No data for these filters', fill: '#999', fontSize: 14 } }]),
+    ...(nz.length ? [] : [{ type: 'text', left: 'center', top: (img ? 0 : 24) + top + h / 2, silent: true, style: { text: 'No data for these filters', fill: '#999', fontSize: 14 } }]),
   ],
 };
