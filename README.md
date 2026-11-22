@@ -176,6 +176,8 @@ All settings are environment variables; see [.env.example](.env.example).
 | `MQTT_CLIENT_ID` | random | Set a fixed id so the broker keeps the QoS 1 session across restarts |
 | `MONGO_URL`, `MONGO_DB` | `mongodb://localhost:27017`, `dataq-store` | MongoDB |
 | `API_TOKENS` | (required) | Comma-separated bearer tokens for the API |
+| `ADMIN_PASSWORD` | (empty, disabled) | Password for the separate admin interface |
+| `ADMIN_COOKIE_SECURE` | `false` | Set to `true` when the admin interface is served over HTTPS |
 | `PORT` | `3310` | API port |
 | `API_MAX_RESULTS`, `API_MAX_TIME_MS` | `50000`, `30000` | Caps per request |
 | `PATH_RETENTION_DAYS`, `SNAPSHOT_RETENTION_DAYS` | `365`, `90` | `0` = keep forever. Changing a value updates the TTL index at startup |
@@ -183,11 +185,34 @@ All settings are environment variables; see [.env.example](.env.example).
 
 ## Security
 
-- The API is read-only, and a query guard rejects operators that write, run JavaScript or read other
+- The Grafana API is read-only, and a query guard rejects operators that write, run JavaScript or read other
   collections (see [API.md](API.md)). Still, anyone with a token can read all paths, so keep the
   port on your internal network or put it behind a reverse proxy.
 - Give Grafana its own token. To revoke a token, remove it from `API_TOKENS` and restart dataq-store.
 - dataq-store never writes to the broker. The broker user needs read access only.
+
+## Managing cameras
+
+Set a strong, unique `ADMIN_PASSWORD` in the service's environment and restart it. Open
+`http://localhost:3310/admin` (development: `http://localhost:3311/admin`). With no password the
+interface is disabled. The admin password is separate from the Grafana API tokens. Sessions expire
+after 12 hours or a service restart; sign-in attempts are rate limited.
+
+The interface lists active and archived cameras, archives or restores them, and permanently purges
+an archived camera's paths and snapshots after typed confirmation. Archiving hides the camera from
+Grafana and stops this dataq-store instance ingesting its messages. Purging retains the archived
+camera record, but removes its paths, snapshot history and latest snapshot, including Analyzer's
+latest snapshot when present. A failed purge can be partial; check the logs before retrying.
+Actions are logged. Other applications sharing the database may still write to it, and multiple
+dataq-store instances do not coordinate their ingestion with these actions.
+
+Per-camera retention values can be saved as **proposals only**: they are not enforced. The interface
+shows existing TTL indexes, which continue to expire data. A cleanup job and TTL migration need
+separate review before per-camera policies become effective.
+
+The admin interface uses password sessions, not multi-user accounts. Use it only on a trusted network
+or through an HTTPS reverse proxy; set `ADMIN_COOKIE_SECURE=true` when using HTTPS. The development
+stack's `READ_ONLY=true` blocks every admin write, even if its database credentials allow writes.
 
 ## Running next to DataQ Analyzer
 
@@ -209,6 +234,8 @@ production's MongoDB on dart:
   connects as the MongoDB user `dataq-dev`, which has only the `read` role.
 - **Grafana:** http://localhost:3300, with anonymous Admin and only local access.
   It provisions the repo's `grafana/provisioning/` folder.
+- **Admin:** set `ADMIN_PASSWORD` in `.env.dev` and restart the stack to inspect cameras and
+  retention at http://localhost:3311/admin. Changes are disabled against production data.
 
 ```bash
 dev/create-mongo-user.sh   # once: creates read-only user dataq-dev on dart, writes .env.dev (asks for the Mongo admin password)

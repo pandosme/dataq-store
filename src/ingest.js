@@ -2,6 +2,7 @@ import mqtt from 'mqtt';
 import { Binary } from 'mongodb';
 import { log } from './log.js';
 import { pathUpsert } from './identity.js';
+import { withCameraLock } from './camera-lock.js';
 
 // Topic layout published by DataQ: <prefix>/<kind>/<SERIAL>
 export function parseTopic(topic, prefix) {
@@ -90,12 +91,17 @@ export async function handleMessage(store, config, topic, payload) {
     log.warn('Invalid JSON, skipped', { topic });
     return 'invalid';
   }
-  switch (parsed.kind) {
-    case 'path': return handlePath(store, parsed.serial, message);
-    case 'image': return handleImage(store, parsed.serial, message, { history: config.snapshotHistory });
-    case 'connect': return handleConnect(store, parsed.serial, message);
-    default: return 'ignored';
-  }
+  if (!['path', 'image', 'connect'].includes(parsed.kind)) return 'ignored';
+  const serial = parsed.kind === 'path' ? String(message?.serial || parsed.serial).toUpperCase() : parsed.serial;
+  return withCameraLock(serial, async () => {
+    const camera = await store.cameras.findOne({ serialNumber: serial }, { projection: { archivedAt: 1 } });
+    if (camera?.archivedAt) return 'skipped';
+    switch (parsed.kind) {
+      case 'path': return handlePath(store, serial, message);
+      case 'image': return handleImage(store, serial, message, { history: config.snapshotHistory });
+      case 'connect': return handleConnect(store, serial, message);
+    }
+  });
 }
 
 export function startIngest(store, config, stats) {

@@ -44,6 +44,8 @@ export function loadConfig() {
     // Keep every snapshot in the `snapshots` collection, not only the latest per camera.
     snapshotHistory: (process.env.SNAPSHOT_HISTORY || 'true') !== 'false',
     logLevel: process.env.LOG_LEVEL || 'info',
+    adminPassword: process.env.ADMIN_PASSWORD || '',
+    adminCookieSecure: process.env.ADMIN_COOKIE_SECURE === 'true',
     // API only: no MQTT ingest and no index/TTL changes, so a read-only MongoDB user is enough.
     // For a development instance that reads production's database.
     readOnly: process.env.READ_ONLY === 'true',

@@ -3,6 +3,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { ObjectId } from 'mongodb';
 import { assertSafe, assertPipeline, GuardError } from './guard.js';
 import { log } from './log.js';
+import { createAdmin } from './admin.js';
 
 // Read-only REST API. Endpoints and response shapes match the DataQ Analyzer
 // API that the Grafana dashboard uses, so the same dashboard works against both.
@@ -119,6 +120,7 @@ function epochMs(value, name) {
 
 export function createApi(store, config, stats) {
   const { tokens, maxResults, maxTimeMs } = config.api;
+  const admin = createAdmin(store, config, { HttpError, readJson, send });
 
   const routes = [
     ['GET', /^\/api\/health$/, false, async () => ({
@@ -195,6 +197,7 @@ export function createApi(store, config, stats) {
     const path = new URL(req.url, 'http://x').pathname;
     const route = routes.find(([method, re]) => method === req.method && re.test(path));
     try {
+      if (await admin(req, res, path)) return;
       if (!route) throw new HttpError(404, 'Not found');
       const [, re, needsAuth, handler] = route;
       if (needsAuth && !authorized(req, tokens)) throw new HttpError(401, 'Missing or invalid bearer token');

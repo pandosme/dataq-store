@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DataQ Store administration</title>
+  <link rel="stylesheet" href="/admin/style.css">
+  <script src="/admin/app.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1>DataQ Store administration</h1>
+    <p id="message" role="status" aria-live="polite"></p>
+    <section id="login">
+      <h2>Sign in</h2>
+      <form id="login-form">
+        <label for="password">Admin password</label>
+        <input id="password" type="password" autocomplete="current-password" required>
+        <button type="submit">Sign in</button>
+      </form>
+    </section>
+    <section id="admin" hidden>
+      <div class="heading">
+        <h2>Cameras</h2>
+        <button id="logout" type="button">Sign out</button>
+      </div>
+      <p id="mode"></p>
+      <p>Archived cameras are hidden from the dashboard and ignored by this store's ingestion.
+        Other applications using the database may still read or write these records.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Camera</th><th>Serial</th><th>State</th><th>Path retention</th><th>Snapshot retention</th><th>Actions</th></tr></thead>
+          <tbody id="cameras"></tbody>
+        </table>
+      </div>
+      <h2>Retention</h2>
+      <p>Per-camera retention settings are proposals for review only. They are not enforced by dataq-store.
+        Existing MongoDB TTL indexes remain active and can remove data regardless of these settings.</p>
+      <p id="defaults"></p>
+      <ul id="indexes"></ul>
+    </section>
+  </main>
+  <dialog id="action-dialog" aria-labelledby="dialog-title">
+    <form method="dialog">
+      <h2 id="dialog-title"></h2>
+      <p id="dialog-description"></p>
+      <div id="dialog-fields"></div>
+      <button value="cancel" formnovalidate>Cancel</button>
+      <button value="confirm">Confirm</button>
+    </form>
+  </dialog>
+</body>
+</html>

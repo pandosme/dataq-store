@@ -1,7 +1,9 @@
 # dataq-store API
 
-The API is read-only and listens on port `3310`. Every endpoint except `/api/health` needs
+The Grafana API is read-only and listens on port `3310`. Every endpoint except `/api/health` needs
 `Authorization: Bearer <token>`, where the token is one of the values in `API_TOKENS`.
+The separate password-protected `/admin` interface can change camera records when enabled; see
+[README.md](README.md#managing-cameras).
 
 The endpoints and response shapes are the same as in the DataQ Analyzer API. The Grafana dashboard
 uses the `/api/cameras`, `/snapshot`, `/paths/query` and `/paths/aggregate` endpoints, so it works
