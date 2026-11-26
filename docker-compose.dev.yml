@@ -1,0 +1,15 @@
+# Development: build both images from this checkout instead of pulling them from Docker Hub.
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build --wait
+# or put COMPOSE_FILE=docker-compose.yml:docker-compose.dev.yml in your .env and use plain
+# `docker compose up -d --build --wait`. Release images with deploy/publish.sh.
+services:
+  dataq-store:
+    image: dataq-store:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+  grafana:
+    image: dataq-store-grafana:local
+    build:
+      context: .
+      dockerfile: grafana/Dockerfile

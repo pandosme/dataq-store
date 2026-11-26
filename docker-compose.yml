@@ -1,10 +1,10 @@
-# Standalone installation. Configure .env before starting; see README.md.
+# dataq-store with its own MongoDB and Grafana, using the published images from Docker Hub.
+# Needs only an MQTT broker. Configure .env (see .env.example), then: docker compose up -d --wait
+# Update: docker compose pull && docker compose up -d --wait   (pin a version with DATAQ_STORE_TAG)
+# Developers build the images from source with docker-compose.dev.yml; see README.md.
 services:
   dataq-store:
-    image: ${DATAQ_STORE_IMAGE:-dataq-store:local}
-    build:
-      context: .
-      dockerfile: Dockerfile
+    image: ${DATAQ_STORE_IMAGE:-pandosme/dataq-store}:${DATAQ_STORE_TAG:-latest}
     restart: unless-stopped
     depends_on:
       mongo:
@@ -44,10 +44,7 @@ services:
     networks: [database]
 
   grafana:
-    image: ${DATAQ_GRAFANA_IMAGE:-dataq-store-grafana:local}
-    build:
-      context: .
-      dockerfile: grafana/Dockerfile
+    image: ${DATAQ_GRAFANA_IMAGE:-pandosme/dataq-store-grafana}:${DATAQ_STORE_TAG:-latest}
     restart: unless-stopped
     depends_on:
       dataq-store:

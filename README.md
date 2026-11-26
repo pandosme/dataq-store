@@ -24,10 +24,12 @@ Cameras (DataQ) ──MQTT──▶ broker ──▶ dataq-store ──▶ Mongo
 
 ## What you need
 
-- **Required:** Axis cameras with DataQ, publishing to an MQTT broker you can reach.
-- **Required:** Docker with Compose.
-- An MQTT broker reachable by the Docker host. The Compose stack includes MongoDB and Grafana,
-  but not an MQTT broker.
+- Axis cameras with DataQ, publishing to an MQTT broker.
+- A Docker host with Docker Compose v2 that can reach the broker.
+
+That is all. The Compose stack brings its own MongoDB and Grafana, with the DataQ dashboards,
+datasource and plugins already set up, so you do not need to run either yourself. It does not
+include an MQTT broker.
 
 Grafana can't read MongoDB directly (the MongoDB datasource is Enterprise-only), which is why
 dataq-store has an API.
@@ -71,68 +73,100 @@ The default prefix is `dataq`, which is DataQ's own default. All other topics ar
 
 The broker user only needs read access to `dataq/#`.
 
-## Standalone installation
+## Installation
 
-The Compose stack runs separate dataq-store, MongoDB and Grafana containers.
-The dataq-store and Grafana images are built locally; the Grafana image includes the dashboards,
-their datasource provisioning and the required plugins. MongoDB and Grafana data persist in named
-Docker volumes. MongoDB is not exposed on a host port.
+The stack runs three containers from published images: `pandosme/dataq-store` (ingest, API and
+admin), `pandosme/dataq-store-grafana` (Grafana with the dashboards, datasource and plugins) and
+`mongo:8`. Nothing is built on the host. MongoDB and Grafana data persist in named Docker
+volumes, and MongoDB is not exposed on a host port.
 
-**Existing installations:** this stack starts with an **empty local database**; it does not
-migrate data. To keep using an existing MongoDB and Grafana, follow
-[Deploying next to an existing MongoDB and Grafana](#deploying-next-to-an-existing-mongodb-and-grafana)
-instead. Do not point two writable instances at the same database.
+This starts with an **empty database**. To keep data from DataQ Analyzer, see
+[doc/migrate-from-analyzer.md](doc/migrate-from-analyzer.md). Never point two writable instances
+at the same database.
+
+### 1. Get the files
+
+You only need `docker-compose.yml` and `.env.example`:
 
 ```bash
-git clone <this repo> dataq-store && cd dataq-store
-cp .env.example .env
-openssl rand -hex 32   # use a new value for DATAQ_STORE_TOKEN
-$EDITOR .env           # set STACK_MQTT_URL, unique MQTT_CLIENT_ID, token and passwords
+mkdir dataq-store && cd dataq-store
+curl -fsSLO https://raw.githubusercontent.com/pandosme/dataq-store/main/docker-compose.yml
+curl -fsSL https://raw.githubusercontent.com/pandosme/dataq-store/main/.env.example -o .env
+chmod 600 .env
 ```
 
-Choose a unique `MQTT_CLIENT_ID` for each active instance, including dart. Otherwise the broker
-will disconnect the other client. Set `DATAQ_ADMIN_PASSWORD` and `GRAFANA_ADMIN_PASSWORD` to different
-strong passwords. If `API_TOKENS` is set, it must include `DATAQ_STORE_TOKEN`.
+(A `git clone` of this repository works too; then `cp .env.example .env`.)
+
+### 2. Configure `.env`
+
+Every setting is explained in the file. At minimum set:
+
+| Setting | Value |
+|---|---|
+| `STACK_MQTT_URL` | Your broker as seen from inside a container, e.g. `mqtt://broker.example:1883` or `mqtts://broker.example:8883`. `localhost` means the container itself, not the host |
+| `MQTT_USERNAME`, `MQTT_PASSWORD` | Broker login, if required. Read access to `dataq/#` is enough |
+| `MQTT_CLIENT_ID` | Unique per running instance; two instances with the same id disconnect each other |
+| `DATAQ_STORE_TOKEN` | API token Grafana uses: `openssl rand -hex 32` |
+| `DATAQ_ADMIN_PASSWORD` | Password for the camera admin page |
+| `GRAFANA_ADMIN_PASSWORD` | Initial password of Grafana's `admin` user |
+| `PATH_RETENTION_DAYS`, `SNAPSHOT_RETENTION_DAYS` | How long paths and snapshot history are kept (`0` = forever) |
+
+Use different strong values for the token and the two passwords. If you set `API_TOKENS`, it must
+include `DATAQ_STORE_TOKEN`.
+
+### 3. Start
 
 ```bash
-docker compose up -d --build --wait
-```
-
-Open Grafana at `http://localhost:3300` (user `admin`, password from `.env`); open the separate
-camera administration at `http://localhost:3310/admin`. Both ports bind to localhost by default.
-Grafana applies the initial admin password when its data volume is created; changing it in `.env`
-later does not reset an existing Grafana password.
-`BIND_ADDRESS`, `DATAQ_API_PORT` and `GRAFANA_PORT` can be changed in `.env`. Use a protected HTTPS
-reverse proxy for remote access and set `ADMIN_COOKIE_SECURE=true` when serving the admin over HTTPS.
-Keep `COMPOSE_PROJECT_NAME` unchanged when upgrading: changing it creates separate Docker volumes.
-When upgrading from a version with the GeoLocation dashboard, `docker compose up -d --build --wait
---remove-orphans` also removes the old map service container. The old map archive in `map-data/`
-is not removed automatically.
-
-`docker compose down` stops the stack without deleting the data volumes. Back up MongoDB and
-Grafana before upgrades; `docker compose down -v` **deletes** both volumes. MongoDB has no
-authentication in this bundled configuration: it is isolated on a private Docker network, not
-published to the host, and must not be exposed or connected to untrusted containers. Docker-host
-administrators can still access it.
-
-Check that data is coming in:
-
-```bash
+docker compose up -d --wait
 curl -s http://localhost:3310/api/health
 ```
 
-`mqttConnected` should be `true`, and `messages.stored` should grow as cameras publish.
-Snapshots arrive at the interval set in DataQ, typically hourly.
+`mqttConnected` should be `true`, and `messages.stored` grows as cameras publish. Cameras appear
+on their own when they first publish. Snapshots arrive at the interval set in DataQ, typically hourly.
 
-### Publishing images
+- Grafana: `http://localhost:3300`, user `admin`. The dashboards are in folder **DataQ**. Grafana
+  applies `GRAFANA_ADMIN_PASSWORD` only when its volume is created; later, change it in Grafana.
+  Create accounts for other people in Grafana (Administration → Users); sign-up is off.
+- Camera admin: `http://localhost:3310/admin`, see [Managing cameras](#managing-cameras).
 
-The stack uses two custom images because the API and Grafana run as separate containers.
-`deploy/publish.sh` (dev PC, after `docker login`) builds both from a pushed commit and pushes
-`pandosme/dataq-store:<commit>` and `pandosme/dataq-store-grafana:<commit>`, plus `:latest`
-(`--no-latest` skips that; `DATAQ_IMAGE_NAMESPACE` changes the account). The commit tag is the
-7-character short hash. On a host without a checkout, point `docker-compose.yml` at those images,
-set the tag in `.env`, and update with `docker compose pull && docker compose up -d`. MongoDB and
-TileServer use their upstream images. The map archive is not included in either custom image.
+### Remote access
+
+Both ports bind to `127.0.0.1` by default (`BIND_ADDRESS`, `DATAQ_API_PORT`, `GRAFANA_PORT` in
+`.env`). For access from other machines, put an HTTPS reverse proxy (nginx, Caddy, Traefik) in front
+of Grafana and, if needed, of dataq-store, and set `ADMIN_COOKIE_SECURE=true` when the admin page
+is served over HTTPS. For Grafana behind a proxy, also set its public URL, for example by adding
+`GF_SERVER_ROOT_URL: https://grafana.example` to the `grafana` service's environment in a
+`docker-compose.override.yml`.
+
+### Upgrading
+
+```bash
+docker compose pull
+docker compose up -d --wait
+```
+
+`latest` follows the newest release. To control upgrades, pin a version with `DATAQ_STORE_TAG`
+(the 7-character commit, listed on Docker Hub) and change it when you want to move. Back up first:
+a new version can change indexes on startup, and retention runs daily at 03:00 UTC. Keep
+`COMPOSE_PROJECT_NAME` unchanged; changing it creates new, empty volumes. When upgrading from a
+version with the GeoLocation dashboard, add `--remove-orphans` to remove the old map container;
+the old `map-data/` folder is not removed automatically.
+
+### Stopping, backups and data
+
+`docker compose down` stops the stack and keeps the data; `docker compose down -v` **deletes**
+the MongoDB and Grafana volumes. Back up MongoDB with, for example:
+
+```bash
+docker compose exec -T mongo mongodump --archive --gzip > dataq-store-$(date +%F).archive.gz
+```
+
+MongoDB has no authentication in this bundled configuration. It is isolated on a private Docker
+network and not published to the host; do not expose it or attach untrusted containers to it.
+
+## Other deployments
+
+Only needed if you already run Grafana or MongoDB and want dataq-store to use them.
 
 ### Grafana you already run
 
@@ -321,9 +355,27 @@ To replace Analyzer with dataq-store and keep the path history on the same Mongo
 
 ## Development
 
-Build and run the same Compose stack described above. After source or dashboard changes, run
-`docker compose up -d --build --wait` to rebuild the images. Plan and test any database migration
-separately before replacing an existing installation.
+Development uses the same stack, but builds both images from the checkout with
+`docker-compose.dev.yml`:
+
+```bash
+git clone <this repo> dataq-store && cd dataq-store
+cp .env.example .env
+echo COMPOSE_FILE=docker-compose.yml:docker-compose.dev.yml >> .env
+$EDITOR .env
+docker compose up -d --build --wait     # rebuild after source or dashboard changes
+```
+
+Without `COMPOSE_FILE`, pass both files: `docker compose -f docker-compose.yml -f docker-compose.dev.yml ...`.
+Plan and test any database migration separately before replacing an existing installation.
+
+### Releasing images
+
+`deploy/publish.sh` (after `docker login`) builds both images from a pushed commit with
+`git archive` and pushes `pandosme/dataq-store:<commit>` and `pandosme/dataq-store-grafana:<commit>`,
+plus `:latest`. The tag is the 7-character commit. `--no-latest` pushes only the commit tag, for
+example to republish an older version; `DATAQ_IMAGE_NAMESPACE` selects another Docker Hub account.
+Installations pick it up with `docker compose pull && docker compose up -d --wait`.
 
 ### Tests
 

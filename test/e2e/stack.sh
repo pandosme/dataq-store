@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 ENV=test/e2e/stack.env
-compose() { docker compose -p dataq-store-stack --env-file "$ENV" -f docker-compose.yml -f test/e2e/stack.override.yml "$@"; }
+compose() { docker compose -p dataq-store-stack --env-file "$ENV" -f docker-compose.yml -f docker-compose.dev.yml -f test/e2e/stack.override.yml "$@"; }
 if [[ "${1:-up}" == down ]]; then compose down -v; rm -f "$ENV"; exit 0; fi
 [[ ! -e "$ENV" ]] || { echo "$ENV already exists; stop the test stack before starting it again" >&2; exit 1; }
 
