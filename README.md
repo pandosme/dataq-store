@@ -127,11 +127,12 @@ Snapshots arrive at the interval set in DataQ, typically hourly.
 ### Publishing images
 
 The stack uses two custom images because the API and Grafana run as separate containers.
-To publish later, assign versioned Docker Hub image names to `DATAQ_STORE_IMAGE` and
-`DATAQ_GRAFANA_IMAGE`, then run `docker compose build` and `docker compose push`. Distribute
-`docker-compose.yml` and `.env.example` with the image names; set those names in `.env` on the
-target host and run `docker compose up -d --wait` without `--build`. MongoDB and TileServer use
-their upstream images. The map archive is not included in either custom image.
+`deploy/publish.sh` (dev PC, after `docker login`) builds both from a pushed commit and pushes
+`pandosme/dataq-store:<commit>` and `pandosme/dataq-store-grafana:<commit>`, plus `:latest`
+(`--no-latest` skips that; `DATAQ_IMAGE_NAMESPACE` changes the account). The commit tag is the
+7-character short hash. On a host without a checkout, point `docker-compose.yml` at those images,
+set the tag in `.env`, and update with `docker compose pull && docker compose up -d`. MongoDB and
+TileServer use their upstream images. The map archive is not included in either custom image.
 
 ### Grafana you already run
 
@@ -230,7 +231,8 @@ deploy/remote.sh <commit>  # roll back to an earlier commit
 ```
 
 On the host, `deploy/update.sh` checks out the commit, rebuilds the container only when the
-backend changed, waits for `/api/health`, writes the Flow, Occupancy and Counter dashboards into
+backend changed (or, with `DATAQ_STORE_IMAGE` in `deploy.env`, pulls `<image>:<commit>`, so run
+`deploy/publish.sh` first), waits for `/api/health`, writes the Flow, Occupancy and Counter dashboards into
 `DASH_DIR` (keeping a `.bak-<stamp>` of each changed file) and appends a line to `DEPLOYED`.
 
 `RETENTION_ENABLED=false` in `.env` leaves an existing database exactly as it is: no daily cleanup

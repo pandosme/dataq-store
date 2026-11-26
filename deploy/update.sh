@@ -13,7 +13,9 @@
 #
 # What it does:
 #   backend     if src/, package*.json, Dockerfile, .dockerignore or deploy/compose.external.yml
-#               changed: docker compose up -d --build, then wait until /api/health reports MQTT connected
+#               changed: with DATAQ_STORE_IMAGE in deploy.env, pull <image>:<commit> (published by
+#               deploy/publish.sh) and recreate; without it, docker compose up -d --build. Then wait
+#               until /api/health reports MQTT connected
 #   dashboards  rebuild Flow, Occupancy and Counter into DASH_DIR (Grafana re-reads them within ~10 s);
 #               a changed file is first kept as <file>.bak-<stamp>
 # Every deploy is appended to DEPLOYED. Site settings come from deploy.env in the checkout root
@@ -67,7 +69,13 @@ main() {
   grep -qE '^(src/|package(-lock)?\.json$|Dockerfile$|\.dockerignore$|deploy/compose\.external\.yml$)' <<<"$changed" && backend=true
   grep -qE '^grafana/' <<<"$changed" && dashboards=true
   $force && { backend=true; dashboards=true; }
-  echo "backend: $($backend && echo rebuild || echo unchanged)   dashboards: $($dashboards && echo rebuild || echo unchanged)"
+  if [[ -n "${DATAQ_STORE_IMAGE:-}" ]]; then
+    export DATAQ_STORE_IMAGE DATAQ_STORE_TAG; DATAQ_STORE_TAG=$(git rev-parse --short=7 "$new")
+    how="pull $DATAQ_STORE_IMAGE:$DATAQ_STORE_TAG"
+  else
+    how=rebuild
+  fi
+  echo "backend: $($backend && echo "$how" || echo unchanged)   dashboards: $($dashboards && echo rebuild || echo unchanged)"
   if grep -qE '^(RETENTION_ENABLED=false)' .env; then
     echo "retention: off (RETENTION_ENABLED=false in .env)"
   else
@@ -79,7 +87,14 @@ main() {
   git checkout --quiet --detach "$new"
 
   if $backend; then
-    "${compose[@]}" up -d --build
+    if [[ -n "${DATAQ_STORE_IMAGE:-}" ]]; then
+      "${compose[@]}" pull dataq-store || {
+        echo "pull failed: publish the image first (deploy/publish.sh $DATAQ_STORE_TAG on the dev PC)" >&2
+        git checkout --quiet --detach "$old"; exit 1; }
+      "${compose[@]}" up -d --no-build
+    else
+      "${compose[@]}" up -d --build
+    fi
     echo -n "backend: waiting for health"
     ok=false
     for _ in $(seq 1 60); do

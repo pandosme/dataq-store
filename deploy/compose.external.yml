@@ -4,12 +4,14 @@
 # Relative paths below resolve from the checkout root (the project directory).
 # .env in the checkout root holds MONGO_URL, MONGO_DB, MQTT_URL, API_TOKENS and the other
 # settings in .env.example; nothing in this file points at a database.
+# With DATAQ_STORE_IMAGE (deploy.env) update.sh exports DATAQ_STORE_TAG=<commit> and pulls
+# <image>:<commit> from Docker Hub (published by deploy/publish.sh) instead of building.
 services:
   dataq-store:
     build:
       context: .
       dockerfile: Dockerfile
-    image: dataq-store:latest
+    image: ${DATAQ_STORE_IMAGE:-dataq-store}:${DATAQ_STORE_TAG:-latest}
     container_name: dataq-store
     restart: unless-stopped
     env_file: .env
