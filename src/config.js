@@ -47,6 +47,8 @@ export function loadConfig() {
       maxTimeMs: int('API_MAX_TIME_MS', 30000),
     },
     retention: {
+      // false: no daily cleanup and no TTL index changes, so the database is left as it is.
+      enabled: (process.env.RETENTION_ENABLED || 'true') !== 'false',
       // 0 = keep forever.
       pathDays: retentionInt('PATH_RETENTION_DAYS', 365),
       snapshotDays: retentionInt('SNAPSHOT_RETENTION_DAYS', 90),

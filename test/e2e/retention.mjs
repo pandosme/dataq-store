@@ -88,6 +88,13 @@ try {
   assert.ok((await paths.indexes()).some((i) => i.name === 'unexpected_ttl' && i.expireAfterSeconds !== undefined));
   assert.ok((await paths.indexes()).some((i) => i.name === 'shared_createdAt' && i.expireAfterSeconds !== undefined),
     'preflight fails before migrating any index');
+  // RETENTION_ENABLED=false: startup leaves every TTL index as it is.
+  const off = await connectDb({ mongo: { url, db: name }, readOnly: false, retention: { enabled: false } });
+  await off.client.close();
+  for (const index of ['unexpected_ttl', 'shared_createdAt']) {
+    assert.ok((await paths.indexes()).some((i) => i.name === index && i.expireAfterSeconds !== undefined),
+      `retention disabled keeps ${index}`);
+  }
   console.log('retention MongoDB integration test passed');
 } finally {
   if (store) await store.client.close();

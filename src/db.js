@@ -18,7 +18,7 @@ export async function connectDb(config) {
   };
   try {
     if (config.readOnly) log.warn('READ_ONLY: no ingest, indexes and retention left as they are', {});
-    else await ensureIndexes(db, collections);
+    else await ensureIndexes(db, collections, config.retention?.enabled !== false);
   } catch (err) {
     await client.close();
     throw err;
@@ -27,7 +27,7 @@ export async function connectDb(config) {
   return { client, db, ...collections };
 }
 
-async function ensureIndexes(db, { paths, snapshots, occupancy, cameras, counters, counterEvents }) {
+async function ensureIndexes(db, { paths, snapshots, occupancy, cameras, counters, counterEvents }, retention) {
   // Same query patterns as the Grafana dashboard: per camera, per label, by time.
   await paths.createIndex({ serial: 1, timestamp: -1 });
   await paths.createIndex({ serial: 1, class: 1, timestamp: -1 });
@@ -63,7 +63,9 @@ async function ensureIndexes(db, { paths, snapshots, occupancy, cameras, counter
   await counterEvents.createIndex({ serial: 1 });
   await cameras.createIndex({ serialNumber: 1 }, { unique: true });
 
-  await migrateTtlIndexes(db, paths, snapshots);
+  // Existing TTL indexes only have to go when this instance runs retention cleanup.
+  if (retention) await migrateTtlIndexes(db, paths, snapshots);
+  else log.warn('RETENTION_ENABLED=false: no cleanup; existing TTL indexes left as they are', {});
 }
 
 async function migrateTtlIndexes(db, paths, snapshots) {

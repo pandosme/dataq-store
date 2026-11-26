@@ -78,11 +78,10 @@ The dataq-store and Grafana images are built locally; the Grafana image includes
 their datasource provisioning and the required plugins. MongoDB and Grafana data persist in named
 Docker volumes. MongoDB is not exposed on a host port.
 
-**Existing installations:** this replaces the previous Compose deployment, which could use an
-external MongoDB. The new stack starts with an **empty local database**; it does not migrate data
-from dart. Back up the existing database and plan and test any data migration before switching.
-Do not use the legacy pull-based updater with this version: its Compose configuration is
-incompatible. Do not point two writable instances at the same database.
+**Existing installations:** this stack starts with an **empty local database**; it does not
+migrate data. To keep using an existing MongoDB and Grafana, follow
+[Deploying next to an existing MongoDB and Grafana](#deploying-next-to-an-existing-mongodb-and-grafana)
+instead. Do not point two writable instances at the same database.
 
 ```bash
 git clone <this repo> dataq-store && cd dataq-store
@@ -206,6 +205,38 @@ Only plugin or environment changes need a Grafana restart. A provisioned dashboa
 > **Provisioned dashboards allow UI edits, but a file copy overwrites them.** If someone saves changes
 > in Grafana, the next deploy of the JSON replaces those changes. Make lasting changes in the source files.
 
+### Deploying next to an existing MongoDB and Grafana
+
+`deploy/compose.external.yml` runs dataq-store on its own. Its `.env` in the checkout root sets
+`MONGO_URL`, `MONGO_DB`, `MQTT_URL` and the other settings in the table below; Grafana is the one
+you already run, set up as in [Grafana you already run](#grafana-you-already-run).
+
+The production host keeps a git checkout and pulls from GitHub. One-time setup there:
+
+```bash
+git clone <this repo> dataq-store && cd dataq-store
+$EDITOR .env                                  # MONGO_URL, MONGO_DB, MQTT_URL, API_TOKENS, ...
+cp deploy/deploy.env.example deploy.env       # Grafana dashboard folder and uids
+$EDITOR deploy.env
+```
+
+On the dev PC, create `remote.env` (git-ignored) with `DEPLOY_HOST=<ssh host>` and
+`DEPLOY_DIR=<checkout path on that host>`. Then, after committing and pushing:
+
+```bash
+deploy/remote.sh --check   # what would change
+deploy/remote.sh           # npm test, then deploy HEAD
+deploy/remote.sh <commit>  # roll back to an earlier commit
+```
+
+On the host, `deploy/update.sh` checks out the commit, rebuilds the container only when the
+backend changed, waits for `/api/health`, writes the Flow, Occupancy and Counter dashboards into
+`DASH_DIR` (keeping a `.bak-<stamp>` of each changed file) and appends a line to `DEPLOYED`.
+
+`RETENTION_ENABLED=false` in `.env` leaves an existing database exactly as it is: no daily cleanup
+and no TTL index changes. Retention values set in the admin are stored but not applied. Turn it on
+only after reviewing the per-camera values, because the first cleanup can delete a lot of history.
+
 ## Configuration
 
 All application settings are environment variables; see [.env.example](.env.example). Compose maps
@@ -225,6 +256,7 @@ All application settings are environment variables; see [.env.example](.env.exam
 | `API_MAX_RESULTS`, `API_MAX_TIME_MS` | `50000`, `30000` | Caps per request |
 | `PATH_RETENTION_DAYS`, `SNAPSHOT_RETENTION_DAYS` | `365`, `90` | Global default retention in days; `0` = keep forever. Cameras can override each independently |
 | `SNAPSHOT_HISTORY` | `true` | `false` keeps only the latest snapshot per camera |
+| `RETENTION_ENABLED` | `true` | `false` turns off daily cleanup and leaves existing TTL indexes unchanged |
 
 ## Security
 

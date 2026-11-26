@@ -137,6 +137,8 @@ async function refresh() {
   $('#mode').classList.toggle('read-only', status.readOnly);
   $('#cleanup').textContent = status.readOnly
     ? 'This read-only instance does not run cleanup; the production instance may do so.'
+    : status.retention.enabled === false
+    ? 'Cleanup is off on this instance (RETENTION_ENABLED=false). Retention settings are stored but not applied; existing TTL indexes are left as they are.'
     : `Next cleanup: ${status.cleanup?.nextRunAt || 'not scheduled'}. Last successful cleanup: ${status.cleanup?.lastSuccessAt || 'none'}${status.cleanup?.lastError ? `. Last error: ${status.cleanup.lastError}` : ''}.`;
   $('#defaults').textContent = `This instance's global defaults: paths ${status.retention.pathDays} days; snapshots ${status.retention.snapshotDays} days. 0 means keep forever.${status.readOnly ? ' Production defaults may differ.' : ''}`;
   const indexes = $('#indexes');

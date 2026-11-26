@@ -12,7 +12,7 @@ setLogLevel(config.logLevel);
 const stats = { startedAt: new Date(), readOnly: config.readOnly, mqttConnected: false, messages: {}, lastStoredAt: null };
 const store = await connectDb(config);
 stats.retention = { nextRunAt: null, lastRunAt: null, lastSuccessAt: null, lastError: null };
-const stopRetention = config.readOnly ? null : startRetention(store, config.retention, stats.retention);
+const stopRetention = config.readOnly || !config.retention.enabled ? null : startRetention(store, config.retention, stats.retention);
 const mqttClient = config.readOnly ? null : startIngest(store, config, stats);
 const stopCounters = config.readOnly ? null : startCounters(store);
 const server = createApi(store, config, stats).listen(config.api.port, () => {

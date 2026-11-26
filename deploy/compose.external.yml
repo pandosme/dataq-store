@@ -1,0 +1,19 @@
+# dataq-store alone, for a host that already runs MongoDB and Grafana (for example dart).
+# deploy/update.sh runs it as:
+#   docker compose -p dataq-store --project-directory . -f deploy/compose.external.yml up -d --build
+# Relative paths below resolve from the checkout root (the project directory).
+# .env in the checkout root holds MONGO_URL, MONGO_DB, MQTT_URL, API_TOKENS and the other
+# settings in .env.example; nothing in this file points at a database.
+services:
+  dataq-store:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: dataq-store:latest
+    container_name: dataq-store
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PORT: "3310"
+    ports:
+      - "${BIND_ADDRESS:-0.0.0.0}:${DATAQ_API_PORT:-3310}:3310"

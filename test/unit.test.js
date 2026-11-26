@@ -87,6 +87,21 @@ test('READ_ONLY is off unless set to true', () => {
   }
 });
 
+test('RETENTION_ENABLED is on unless set to false', () => {
+  const saved = { ...process.env };
+  try {
+    process.env.API_TOKENS = 't';
+    delete process.env.RETENTION_ENABLED;
+    assert.equal(loadConfig().retention.enabled, true);
+    process.env.RETENTION_ENABLED = 'false';
+    assert.equal(loadConfig().retention.enabled, false);
+    process.env.RETENTION_ENABLED = 'true';
+    assert.equal(loadConfig().retention.enabled, true);
+  } finally {
+    process.env = saved;
+  }
+});
+
 test('admin password uses DATAQ_ADMIN_PASSWORD', () => {
   const saved = { ...process.env };
   try {

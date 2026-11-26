@@ -5,3 +5,4 @@ greenfield.env
 deploy.env
 DEPLOYED
 map-data/
+remote.env
