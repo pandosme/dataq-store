@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Build the DataQ Scene Grafana dashboard from the panel sources in this folder.
+"""Build the DataQ Flow Grafana dashboard from the panel sources in this folder.
 
 Defaults target dataq-store (datasource uid `dataq-store`). The same dashboard
 also works against DataQ Analyzer, which has the same API:
 
     python3 build-dashboard.py                      # -> provisioning/dashboards/dataq-scene.json
     python3 build-dashboard.py --ds-uid dataq-api --uid dataq-flow \
-        --title "DataQ Scene" --out dataq-flow.json # DataQ Analyzer variant
+        --title "DataQ Flow" --out dataq-flow.json # DataQ Analyzer variant
 """
 import argparse, json, pathlib
 
@@ -15,10 +15,14 @@ ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDe
 ap.add_argument("--ds-uid", default="dataq-store", help="Infinity datasource uid (default dataq-store)")
 ap.add_argument("--uid", default="dataq-scene", help="dashboard uid (default dataq-scene)")
 ap.add_argument("--camera", help="serial number of the camera selected by default (default: first by name)")
-ap.add_argument("--title", default="DataQ Scene", help="dashboard title")
+ap.add_argument("--title", default="DataQ Flow", help="dashboard title")
 ap.add_argument("--out", default=str(here / "provisioning" / "dashboards" / "dataq-scene.json"),
                 help="output file")
+ap.add_argument("--occupancy", action="store_true", help="build the Occupancy dashboard instead")
+ap.add_argument("--counter", action="store_true", help="build the Counter dashboard instead")
 args = ap.parse_args()
+if args.occupancy and args.counter:
+    ap.error("choose one dashboard")
 DS = {"type": "yesoreyeram-infinity-datasource", "uid": args.ds_uid}
 
 # Filters shared by all queries (direction is added separately: the stats
@@ -217,6 +221,122 @@ dashboard = {
         },
     ],
 }
+
+if args.occupancy:
+    dashboard["uid"] = "dataq-occupancy" if args.uid == "dataq-scene" else args.uid
+    dashboard["title"] = "Occupancy" if args.title == "DataQ Flow" else args.title
+
+    def occupancy_variable(name, label, endpoint):
+        return {
+            "name": name, "label": label, "type": "query", "datasource": DS,
+            "refresh": 1, "sort": 1, "multi": True, "includeAll": True,
+            "current": {"text": ["All"], "value": ["$__all"]},
+            "query": {"queryType": "infinity", "refId": "variable",
+                      "infinityQuery": infinity("variable", "/api/occupancy/options/" + endpoint + "?grafana=1", "data", [
+                          {"selector": "text", "text": "__text", "type": "string"},
+                          {"selector": "value", "text": "__value", "type": "string"},
+                      ])},
+        }
+
+    dashboard["templating"]["list"] = [
+        occupancy_variable("occupancySerial", "Device", "devices"),
+        occupancy_variable("occupancyArea", "Area", "areas"),
+        occupancy_variable("occupancyLabel", "Label", "labels"),
+        occupancy_variable("occupancyCount", "Count mode", "counts"),
+        {"name": "groupMinutes", "label": "Time group (minutes)", "type": "custom",
+         "query": "1,2,5,10,15,30,60,120,360,1440",
+         "current": {"text": "5", "value": "5"}, "options": []},
+        {"name": "occupancyView", "label": "View", "type": "custom",
+         "query": "Combined : combined, By device : device, By device and area : area",
+         "current": {"text": "Combined", "value": "combined"}, "options": []},
+    ]
+    occupancy_body = (
+        '{"serials":${occupancySerial:json},"areas":${occupancyArea:json},'
+        '"labels":${occupancyLabel:json},"counts":${occupancyCount:json},"from":${__from},"to":${__to},'
+        '"groupMinutes":${groupMinutes:raw}}'
+    )
+    dashboard["panels"] = [{
+        "id": 1, "type": "volkovlabs-echarts-panel", "title": "Average occupancy",
+        "description": "Sample averages are grouped by their publish timestamps and rounded for display. "
+                       "Empty groups are gaps. Tooltip shows the unrounded average and sample count. "
+                       "If the panel reports HTTP 413, narrow the filters or time range, or use a larger time group.",
+        "gridPos": {"x": 0, "y": 0, "w": 24, "h": 24},
+        "datasource": DS,
+        "targets": [infinity("A", "/api/occupancy/query", "data", [
+            {"selector": name, "text": name, "type": kind}
+            for name, kind in [
+                ("serial", "string"), ("name", "string"), ("area", "string"), ("label", "string"), ("count", "string"),
+                ("time", "number"), ("value", "number"), ("average", "number"), ("samples", "number"),
+            ]
+        ], method="POST", body=occupancy_body),
+            infinity("B", "/api/occupancy/options/devices?grafana=1", "data", [
+                {"selector": "text", "text": "optionText", "type": "string"},
+                {"selector": "value", "text": "optionValue", "type": "string"},
+            ])],
+        "options": echarts((here / "occupancy-panel.js").read_text()),
+    }]
+    if args.out == str(here / "provisioning" / "dashboards" / "dataq-scene.json"):
+        args.out = str(here / "provisioning" / "dashboards" / "dataq-occupancy.json")
+
+if args.counter:
+    dashboard.update(uid="dataq-counter" if args.uid == "dataq-scene" else args.uid,
+                     title="Counter" if args.title == "DataQ Flow" else args.title)
+
+    def counter_variable(name, label, url, value="none", multi=False, text_field="text", value_field="value"):
+        current = {"text": ["All"], "value": ["$__all"]} if multi else {"text": value, "value": value}
+        return {
+            "name": name, "label": label, "type": "query", "datasource": DS, "refresh": 1,
+            "multi": multi, "includeAll": multi, "current": current,
+            "query": {"queryType": "infinity", "refId": "variable",
+                      "infinityQuery": infinity("variable", url, "data", [
+                          {"selector": text_field, "text": "__text", "type": "string"},
+                          {"selector": value_field, "text": "__value", "type": "string"},
+                      ])},
+        }
+
+    def counter_choice(name, label, choices, text, value):
+        return {"name": name, "label": label, "type": "custom", "query": choices,
+                "current": {"text": text, "value": value}, "options": []}
+
+    opts = "/api/counters/options/"
+    counter_arg = "?grafana=1&counter=${counterId:percentencode}"
+    version_arg = counter_arg + "&version=${counterVersion:percentencode}"
+    dashboard["templating"]["list"] = [
+        counter_variable("counterDevice", "Device", opts + "devices?grafana=1"),
+        counter_variable("counterId", "Counter", opts + "counters?grafana=1&serial=${counterDevice:percentencode}"),
+        counter_variable("counterVersion", "Rules", opts + "versions" + counter_arg, "latest"),
+        counter_variable("counterTransition", "Transition", opts + "transitions" + version_arg, multi=True),
+        counter_variable("counterLabel", "Label", opts + "labels" + version_arg, multi=True),
+        counter_choice("counterView", "View", "Overview : overview,Patterns : patterns", "Overview", "overview"),
+        counter_choice("counterGroup", "Time group", "Auto : auto,15 min : 15m,Hourly : hour,Daily : day,Weekly : week,Monthly : month", "Auto", "auto"),
+        counter_choice("counterPart", "Time of day", "All day : all,Morning (06–11) : morning,Midday (11–15) : midday,Evening (15–22) : evening,Night (22–06) : night", "All day", "all"),
+        counter_choice("counterWeekday", "Weekday", "All days : all,Mon : 1,Tue : 2,Wed : 3,Thu : 4,Fri : 5,Sat : 6,Sun : 7", "All days", "all"),
+    ]
+    counter_body = (
+        '{"counter":"${counterId:raw}","version":"${counterVersion:raw}","from":${__from},"to":${__to},'
+        '"group":"${counterGroup:raw}","part":"${counterPart:raw}","weekday":"${counterWeekday:raw}",'
+        '"view":"${counterView:raw}","labels":${counterLabel:json},"transitions":${counterTransition:json}}'
+    )
+    dashboard["panels"] = [
+        {"id": 1, "type": "volkovlabs-echarts-panel", "title": "Counter analysis",
+         "description": "Arrows summarize start-to-end transitions, not exact routes. Click an arrow label to filter. "
+                        "Blank intervals have no recorded transitions; coverage is not inferred.",
+         "gridPos": {"x": 0, "y": 0, "w": 24, "h": 29}, "datasource": DS,
+         "targets": [infinity("A", "/api/counters/query", "data", [
+             {"selector": "scene", "text": "scene", "type": "string"},
+         ], method="POST", body=counter_body)],
+         "options": echarts((here / "counter-panel.js").read_text())},
+        {"id": 2, "type": "table", "title": "Totals by transition and label",
+         "gridPos": {"x": 0, "y": 29, "w": 24, "h": 10}, "datasource": DS,
+         "targets": [infinity("A", "/api/counters/query", "totals", [
+             {"selector": "transition", "text": "Transition", "type": "string"},
+             {"selector": "pair", "text": "From → To", "type": "string"},
+             {"selector": "label", "text": "Label", "type": "string"},
+             {"selector": "count", "text": "Count", "type": "number"},
+         ], method="POST", body=counter_body[:-1] + ',"tableOnly":true}')]}
+    ]
+    if args.out == str(here / "provisioning" / "dashboards" / "dataq-scene.json"):
+        args.out = str(here / "provisioning" / "dashboards" / "dataq-counter.json")
 
 out = pathlib.Path(args.out)
 out.parent.mkdir(parents=True, exist_ok=True)

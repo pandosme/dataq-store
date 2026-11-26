@@ -1,0 +1,374 @@
+{
+  "uid": "dataq-occupancy",
+  "title": "Occupancy",
+  "tags": [
+    "dataq"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 41,
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "refresh": "",
+  "templating": {
+    "list": [
+      {
+        "name": "occupancySerial",
+        "label": "Device",
+        "type": "query",
+        "datasource": {
+          "type": "yesoreyeram-infinity-datasource",
+          "uid": "dataq-store"
+        },
+        "refresh": 1,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "query": {
+          "queryType": "infinity",
+          "refId": "variable",
+          "infinityQuery": {
+            "refId": "variable",
+            "datasource": {
+              "type": "yesoreyeram-infinity-datasource",
+              "uid": "dataq-store"
+            },
+            "type": "json",
+            "source": "url",
+            "parser": "backend",
+            "format": "table",
+            "url": "/api/occupancy/options/devices?grafana=1",
+            "root_selector": "data",
+            "columns": [
+              {
+                "selector": "text",
+                "text": "__text",
+                "type": "string"
+              },
+              {
+                "selector": "value",
+                "text": "__value",
+                "type": "string"
+              }
+            ],
+            "url_options": {
+              "method": "GET"
+            }
+          }
+        }
+      },
+      {
+        "name": "occupancyArea",
+        "label": "Area",
+        "type": "query",
+        "datasource": {
+          "type": "yesoreyeram-infinity-datasource",
+          "uid": "dataq-store"
+        },
+        "refresh": 1,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "query": {
+          "queryType": "infinity",
+          "refId": "variable",
+          "infinityQuery": {
+            "refId": "variable",
+            "datasource": {
+              "type": "yesoreyeram-infinity-datasource",
+              "uid": "dataq-store"
+            },
+            "type": "json",
+            "source": "url",
+            "parser": "backend",
+            "format": "table",
+            "url": "/api/occupancy/options/areas?grafana=1",
+            "root_selector": "data",
+            "columns": [
+              {
+                "selector": "text",
+                "text": "__text",
+                "type": "string"
+              },
+              {
+                "selector": "value",
+                "text": "__value",
+                "type": "string"
+              }
+            ],
+            "url_options": {
+              "method": "GET"
+            }
+          }
+        }
+      },
+      {
+        "name": "occupancyLabel",
+        "label": "Label",
+        "type": "query",
+        "datasource": {
+          "type": "yesoreyeram-infinity-datasource",
+          "uid": "dataq-store"
+        },
+        "refresh": 1,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "query": {
+          "queryType": "infinity",
+          "refId": "variable",
+          "infinityQuery": {
+            "refId": "variable",
+            "datasource": {
+              "type": "yesoreyeram-infinity-datasource",
+              "uid": "dataq-store"
+            },
+            "type": "json",
+            "source": "url",
+            "parser": "backend",
+            "format": "table",
+            "url": "/api/occupancy/options/labels?grafana=1",
+            "root_selector": "data",
+            "columns": [
+              {
+                "selector": "text",
+                "text": "__text",
+                "type": "string"
+              },
+              {
+                "selector": "value",
+                "text": "__value",
+                "type": "string"
+              }
+            ],
+            "url_options": {
+              "method": "GET"
+            }
+          }
+        }
+      },
+      {
+        "name": "occupancyCount",
+        "label": "Count mode",
+        "type": "query",
+        "datasource": {
+          "type": "yesoreyeram-infinity-datasource",
+          "uid": "dataq-store"
+        },
+        "refresh": 1,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "query": {
+          "queryType": "infinity",
+          "refId": "variable",
+          "infinityQuery": {
+            "refId": "variable",
+            "datasource": {
+              "type": "yesoreyeram-infinity-datasource",
+              "uid": "dataq-store"
+            },
+            "type": "json",
+            "source": "url",
+            "parser": "backend",
+            "format": "table",
+            "url": "/api/occupancy/options/counts?grafana=1",
+            "root_selector": "data",
+            "columns": [
+              {
+                "selector": "text",
+                "text": "__text",
+                "type": "string"
+              },
+              {
+                "selector": "value",
+                "text": "__value",
+                "type": "string"
+              }
+            ],
+            "url_options": {
+              "method": "GET"
+            }
+          }
+        }
+      },
+      {
+        "name": "groupMinutes",
+        "label": "Time group (minutes)",
+        "type": "custom",
+        "query": "1,2,5,10,15,30,60,120,360,1440",
+        "current": {
+          "text": "5",
+          "value": "5"
+        },
+        "options": []
+      },
+      {
+        "name": "occupancyView",
+        "label": "View",
+        "type": "custom",
+        "query": "Combined : combined, By device : device, By device and area : area",
+        "current": {
+          "text": "Combined",
+          "value": "combined"
+        },
+        "options": []
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "volkovlabs-echarts-panel",
+      "title": "Average occupancy",
+      "description": "Sample averages are grouped by their publish timestamps and rounded for display. Empty groups are gaps. Tooltip shows the unrounded average and sample count. If the panel reports HTTP 413, narrow the filters or time range, or use a larger time group.",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "dataq-store"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "dataq-store"
+          },
+          "type": "json",
+          "source": "url",
+          "parser": "backend",
+          "format": "table",
+          "url": "/api/occupancy/query",
+          "root_selector": "data",
+          "columns": [
+            {
+              "selector": "serial",
+              "text": "serial",
+              "type": "string"
+            },
+            {
+              "selector": "name",
+              "text": "name",
+              "type": "string"
+            },
+            {
+              "selector": "area",
+              "text": "area",
+              "type": "string"
+            },
+            {
+              "selector": "label",
+              "text": "label",
+              "type": "string"
+            },
+            {
+              "selector": "count",
+              "text": "count",
+              "type": "string"
+            },
+            {
+              "selector": "time",
+              "text": "time",
+              "type": "number"
+            },
+            {
+              "selector": "value",
+              "text": "value",
+              "type": "number"
+            },
+            {
+              "selector": "average",
+              "text": "average",
+              "type": "number"
+            },
+            {
+              "selector": "samples",
+              "text": "samples",
+              "type": "number"
+            }
+          ],
+          "url_options": {
+            "method": "POST",
+            "body_type": "raw",
+            "body_content_type": "application/json",
+            "data": "{\"serials\":${occupancySerial:json},\"areas\":${occupancyArea:json},\"labels\":${occupancyLabel:json},\"counts\":${occupancyCount:json},\"from\":${__from},\"to\":${__to},\"groupMinutes\":${groupMinutes:raw}}"
+          }
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "dataq-store"
+          },
+          "type": "json",
+          "source": "url",
+          "parser": "backend",
+          "format": "table",
+          "url": "/api/occupancy/options/devices?grafana=1",
+          "root_selector": "data",
+          "columns": [
+            {
+              "selector": "text",
+              "text": "optionText",
+              "type": "string"
+            },
+            {
+              "selector": "value",
+              "text": "optionValue",
+              "type": "string"
+            }
+          ],
+          "url_options": {
+            "method": "GET"
+          }
+        }
+      ],
+      "options": {
+        "renderer": "canvas",
+        "editorMode": "code",
+        "editor": {
+          "format": "auto"
+        },
+        "getOption": "const frame = (context.panel.data.series || []).find((item) => item.fields.some((field) => field.name === 'average'));\nconst field = (name) => {\n  const found = frame?.fields.find((item) => item.name === name);\n  return found ? Array.from(found.values) : [];\n};\nconst serials = field('serial');\nconst names = field('name');\nconst areas = field('area');\nconst labels = field('label');\nconst counts = field('count');\nconst times = field('time');\nconst values = field('value');\nconst averages = field('average');\nconst samples = field('samples');\nconst interval = Number(context.grafana.replaceVariables('${groupMinutes:raw}')) * 60000;\nconst view = context.grafana.replaceVariables('${occupancyView:raw}');\nconst from = Number(context.grafana.replaceVariables('${__from}'));\nconst to = Number(context.grafana.replaceVariables('${__to}'));\nconst grouped = new Map();\nfor (let i = 0; i < times.length; i++) {\n  const key = JSON.stringify([serials[i], areas[i], labels[i], counts[i]]);\n  if (!grouped.has(key)) grouped.set(key, {\n    serial: serials[i], area: areas[i], label: labels[i], count: counts[i], deviceName: names[i], latest: -Infinity, data: [],\n  });\n  const group = grouped.get(key);\n  if (Number(times[i]) > group.latest) {\n    group.deviceName = names[i];\n    group.latest = Number(times[i]);\n  }\n  group.data.push({ value: [Number(times[i]), Number(values[i])],\n    average: Number(averages[i]), samples: Number(samples[i]) });\n}\nconst groups = [...grouped.values()];\nconst deviceText = (name, serial) => name && name !== serial ? `${name} (${serial})` : serial;\nfor (const group of groups) {\n  group.name = `${deviceText(group.deviceName, group.serial)} \u2013 ${group.area} \u2013 ${group.label} \u2013 ${group.count === 'All' ? 'All objects' : group.count}`;\n  group.data.sort((a, b) => a.value[0] - b.value[0]);\n  const points = [];\n  for (const point of group.data) {\n    const previous = points[points.length - 1];\n    if (previous && point.value[0] - previous.value[0] > interval) {\n      points.push({ value: [previous.value[0] + interval, null] });\n    }\n    points.push(point);\n  }\n  group.data = points;\n}\nconst panelKey = (group) => view === 'device' ? JSON.stringify([group.serial])\n  : view === 'area' ? JSON.stringify([group.serial, group.area]) : 'combined';\nconst panels = new Map();\nfor (const group of groups) {\n  const key = panelKey(group);\n  if (!panels.has(key)) panels.set(key, {\n    index: panels.size,\n    title: view === 'device' ? deviceText(group.deviceName, group.serial)\n      : view === 'area' ? `${deviceText(group.deviceName, group.serial)} \u2013 ${group.area}` : '',\n  });\n}\nif (panels.size > 6) {\n  return { graphic: { type: 'text', left: 'center', top: 60,\n    style: { text: 'Select fewer devices or areas for split view (maximum 6), or use Combined.',\n      fill: '#e6a23c', fontSize: 14 } } };\n}\nif (!groups.length) {\n  return { graphic: { type: 'text', left: 'center', top: 60,\n    style: { text: 'No periodic occupancy samples match the filters and time range.',\n      fill: '#999', fontSize: 14 } } };\n}\nconst count = Math.max(panels.size, 1);\nconst top = 8;\nconst available = 75;\nconst gap = count === 1 ? 0 : 4;\nconst height = (available - gap * (count - 1)) / count;\nconst grid = Array.from({ length: count }, (_, i) => ({\n  left: 60, right: 25, top: `${top + i * (height + gap)}%`, height: `${height}%`,\n}));\nconst escape = (value) => String(value).replace(/[&<>\"']/g, (char) =>\n  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' })[char]);\nconst localTime = new Intl.DateTimeFormat(undefined, {\n  year: 'numeric', month: 'short', day: 'numeric',\n  hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'short',\n});\nreturn {\n  useUTC: false,\n  animation: false,\n  legend: { type: 'scroll', bottom: 0 },\n  graphic: view === 'combined' ? [] : [...panels.values()].map(({ index, title }) => ({\n    type: 'text', left: 60, top: `${top + index * (height + gap) - 2}%`,\n    style: { text: title, fill: '#999', fontSize: 12 },\n  })),\n  grid,\n  xAxis: grid.map((_, i) => ({ type: 'time', gridIndex: i,\n    min: Math.floor(from / interval) * interval, max: to, axisLabel: { hideOverlap: true } })),\n  yAxis: grid.map((_, i) => ({ type: 'value', gridIndex: i, min: 0, minInterval: 1, name: i === 0 ? 'Objects' : '' })),\n  tooltip: {\n    trigger: 'item',\n    formatter: (point) => point.data?.average == null ? '' :\n      `${escape(point.seriesName)}<br>${escape(localTime.format(point.value[0]))}`\n      + `<br>Rounded: ${point.value[1]}<br>Sample average: ${point.data.average}`\n      + `<br>Samples: ${point.data.samples}`,\n  },\n  series: groups.map((group) => ({\n    name: group.name, type: 'line', xAxisIndex: panels.get(panelKey(group)).index,\n    yAxisIndex: panels.get(panelKey(group)).index, data: group.data, showSymbol: true, symbolSize: 6,\n    connectNulls: false, lineStyle: { width: 1.5 }, areaStyle: { opacity: 0.1 },\n  })),\n};\n"
+      }
+    }
+  ]
+}

@@ -1,18 +1,25 @@
 import mqtt from 'mqtt';
+import { createHash } from 'node:crypto';
 import { Binary } from 'mongodb';
 import { log } from './log.js';
 import { pathUpsert } from './identity.js';
 import { withCameraLock } from './camera-lock.js';
 
-// Topic layout published by DataQ: <prefix>/<kind>/<SERIAL>
+// Occupancy adds one area segment to the usual <prefix>/<kind>/<SERIAL> layout.
 export function parseTopic(topic, prefix) {
   const parts = topic.split('/');
   const prefixParts = prefix.split('/');
-  if (parts.length !== prefixParts.length + 2) return null;
   if (prefixParts.some((p, i) => parts[i] !== p)) return null;
   const kind = parts[prefixParts.length];
+  const occupancy = kind === 'occupancy';
+  if (parts.length !== prefixParts.length + (occupancy ? 3 : 2)) return null;
   const serial = parts[prefixParts.length + 1].toUpperCase();
   if (!serial) return null;
+  if (occupancy) {
+    const area = parts[prefixParts.length + 2];
+    if (!area) return null;
+    return { kind, serial, area };
+  }
   return { kind, serial };
 }
 
@@ -30,6 +37,13 @@ export async function handlePath(store, serial, message) {
   }
   const doc = { ...message, serial: String(message.serial || serial).toUpperCase(), createdAt: new Date() };
   delete doc._id;
+  delete doc.counterPending;
+  if (store.counters) {
+    const counters = await store.counters.find({ serial: doc.serial }, { projection: { versions: { $slice: -1 } } }).toArray();
+    const pending = counters.filter((counter) => counter.versions[0].labels.includes(doc.class))
+      .map((counter) => [counter._id, counter.versions[0].id]);
+    if (pending.length) doc.counterPending = pending;
+  }
   const { filter, update } = pathUpsert(doc);
   const result = await store.paths.updateOne(filter, update, { upsert: true });
   await touchCamera(store, doc.serial, { name: message.name, location: message.location });
@@ -43,20 +57,18 @@ export async function handleImage(store, serial, message, { history }) {
     return 'skipped';
   }
   const base64 = message.image.replace(/^data:image\/\w+;base64,/, '');
-  const snapshot = {
-    serial,
+  const latestImage = {
     timestamp: toDate(message.timestamp),
     image: new Binary(Buffer.from(base64, 'base64')),
     rotation: Number(message.rotation) || 0,
     aspectRatio: message.aspect || message.aspectRatio || '16:9',
   };
-  if (history) await store.snapshots.insertOne(snapshot);
+  if (message.name !== undefined) latestImage.name = message.name;
+  if (message.location !== undefined) latestImage.location = message.location;
+  if (history) await store.snapshots.insertOne({ serial, ...latestImage });
   // `latestImage`, not `latestSnapshot`: in a database shared with DataQ
   // Analyzer that field is Analyzer's base64 string and is left alone.
-  await touchCamera(store, serial, { name: message.name, location: message.location }, {
-    latestImage: { image: snapshot.image, timestamp: snapshot.timestamp,
-      rotation: snapshot.rotation, aspectRatio: snapshot.aspectRatio },
-  });
+  await touchCamera(store, serial, { name: message.name, location: message.location }, { latestImage });
   return 'stored';
 }
 
@@ -68,6 +80,39 @@ export async function handleConnect(store, serial, message) {
   }
   await touchCamera(store, serial, {}, set);
   return 'stored';
+}
+
+export async function handleOccupancy(store, serial, area, message, payload) {
+  if (message?.periodic == null) return 'ignored';
+  const values = message.occupancy;
+  if (typeof message.periodic !== 'number' || !Number.isFinite(message.periodic) || message.periodic <= 0
+      || typeof message.timestamp !== 'number' || !Number.isFinite(message.timestamp)
+      || message.timestamp < 0 || message.timestamp > 8640000000000000
+      || serial.length > 128 || /[\x00-\x1f/]/.test(serial)
+      || area.length > 1024 || /[\x00-\x1f]/.test(area)
+      || message.area !== area
+      || (message.serial !== undefined && (typeof message.serial !== 'string' || message.serial.toUpperCase() !== serial))
+      || (message.name !== undefined && (typeof message.name !== 'string' || message.name.length > 1024))
+      || (message.location !== undefined && (typeof message.location !== 'string' || message.location.length > 1024))
+      || (message.count != null && !['All', 'Stationary', 'Moving'].includes(message.count))
+      || !values || typeof values !== 'object' || Array.isArray(values)
+      || !Object.keys(values).length
+      || Object.entries(values).some(([label, value]) => !label || label.length > 1024 || /[\x00-\x1f]/.test(label)
+        || typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > Number.MAX_SAFE_INTEGER)) {
+    log.warn('Invalid periodic occupancy message, skipped', { serial, area });
+    return 'invalid';
+  }
+  const id = createHash('sha256').update(JSON.stringify([serial, area])).update(payload).digest('hex');
+  const doc = {
+    serial, area, timestamp: message.timestamp, periodic: message.periodic, count: message.count ?? 'Unspecified',
+    occupancy: values, values: Object.entries(values).map(([label, value]) => ({ label, value })),
+    name: message.name?.trim() ? message.name : serial,
+    ...(typeof message.location === 'string' && { location: message.location }),
+    createdAt: new Date(),
+  };
+  const result = await store.occupancy.updateOne({ _id: id }, { $setOnInsert: doc }, { upsert: true });
+  await touchCamera(store, serial, { name: message.name, location: message.location });
+  return result.upsertedCount ? 'stored' : 'duplicate';
 }
 
 async function touchCamera(store, serial, defaults, set = {}) {
@@ -91,7 +136,8 @@ export async function handleMessage(store, config, topic, payload) {
     log.warn('Invalid JSON, skipped', { topic });
     return 'invalid';
   }
-  if (!['path', 'image', 'connect'].includes(parsed.kind)) return 'ignored';
+  if (!['path', 'image', 'connect', 'occupancy'].includes(parsed.kind)) return 'ignored';
+  if (parsed.kind === 'occupancy' && message?.periodic == null) return 'ignored';
   const serial = parsed.kind === 'path' ? String(message?.serial || parsed.serial).toUpperCase() : parsed.serial;
   return withCameraLock(serial, async () => {
     const camera = await store.cameras.findOne({ serialNumber: serial }, { projection: { archivedAt: 1 } });
@@ -100,13 +146,15 @@ export async function handleMessage(store, config, topic, payload) {
       case 'path': return handlePath(store, serial, message);
       case 'image': return handleImage(store, serial, message, { history: config.snapshotHistory });
       case 'connect': return handleConnect(store, serial, message);
+      case 'occupancy': return handleOccupancy(store, serial, parsed.area, message, payload);
     }
   });
 }
 
 export function startIngest(store, config, stats) {
   const { url, username, password, clientId, topicPrefix } = config.mqtt;
-  const topics = ['path', 'image', 'connect'].map((k) => `${topicPrefix}/${k}/+`);
+  const topics = [...['path', 'image', 'connect'].map((k) => `${topicPrefix}/${k}/+`),
+    `${topicPrefix}/occupancy/+/+`];
   const client = mqtt.connect(url, { username, password, clientId, clean: false, reconnectPeriod: 5000 });
 
   client.on('connect', () => {

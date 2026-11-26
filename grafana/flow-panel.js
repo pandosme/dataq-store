@@ -28,6 +28,7 @@ const lineSeries = Object.keys(byClass).sort().map((cls) => ({
 // variable as a Mongo query fragment, so DataQ filters before Max paths applies.
 const chart = context.panel.chart;
 const loc = context.grafana.locationService;
+const updateAreas = (values) => loc.partial(values, true);
 const areaFragment = (kind, a) => kind === 'birth'
   ? `"bx":{"$gte":${a.x1},"$lte":${a.x2}},"by":{"$gte":${a.y1},"$lte":${a.y2}}`
   : `"$expr":{"$and":[{"$gte":[{"$add":["$bx","$dx"]},${a.x1}]},{"$lte":[{"$add":["$bx","$dx"]},${a.x2}]},`
@@ -50,7 +51,7 @@ chart.on('brushEnd', (e) => {
   chart.dispatchAction({ type: 'brush', areas: [] });
   chart.dispatchAction({ type: 'takeGlobalCursor', key: 'brush', brushOption: { brushType: false } });
   if (a.x2 - a.x1 < 5 || a.y2 - a.y1 < 5) return; // ignore accidental clicks
-  loc.partial({ [`var-${kind}Area`]: areaFragment(kind, a) }, true);
+  updateAreas({ [`var-${kind}Area`]: areaFragment(kind, a) });
 });
 const box = 'path://M2,2L30,2L30,30L2,30Z';
 
@@ -87,7 +88,7 @@ const commitArea = (kind, g, moved) => {
   const old = areas[kind];
   if (a.x2 - a.x1 < 5 || a.y2 - a.y1 < 5) { layoutArea(g, { ...r }); return; }
   if (old && old.x1 === a.x1 && old.x2 === a.x2 && old.y1 === a.y1 && old.y2 === a.y2) return;
-  loc.partial({ [`var-${kind}Area`]: areaFragment(kind, a) }, true);
+  updateAreas({ [`var-${kind}Area`]: areaFragment(kind, a) });
 };
 const editableAreas = Object.entries(areas).flatMap(([kind, a]) => {
   if (!a) return [];
@@ -150,7 +151,7 @@ return {
         iconStyle: { borderColor: AREA_STYLE.death.color, borderWidth: 2 }, onclick: () => startDraw('death') },
       myClear: { show: true, title: 'Clear areas', icon: 'path://M4,4L28,28M28,4L4,28',
         iconStyle: { borderColor: '#ccc', borderWidth: 2 },
-        onclick: () => loc.partial({ 'var-birthArea': BIRTH_ANY, 'var-deathArea': DEATH_ANY }, true) },
+        onclick: () => updateAreas({ 'var-birthArea': BIRTH_ANY, 'var-deathArea': DEATH_ANY }) },
     },
   },
   grid: { left, top, width: w, height: h, containLabel: false },

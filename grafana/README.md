@@ -1,6 +1,10 @@
-# DataQ Scene dashboard
+# DataQ Flow dashboard
 
-The dashboard is called **DataQ Scene**. It is uid `dataq-scene` against dataq-store, and uid `dataq-flow` in the DataQ Analyzer variant. It has three scene panels, each drawn over the camera's latest snapshot, plus a stats table:
+All bundled dashboards use the viewer’s browser time zone for the Grafana time picker and displayed
+timestamps. DataQ Store continues to store and return UTC timestamps. Counter’s weekday and day-part
+filters and Patterns heatmap still use the configured scene time zone.
+
+The dashboard is called **DataQ Flow**. It is uid `dataq-scene` against dataq-store, and uid `dataq-flow` in the DataQ Analyzer variant. It has three scene panels, each drawn over the camera's latest snapshot, plus a stats table:
 
 - **Flow:** the DataQ Flow view (`web/src/components/FlowHeatmap.jsx`) rebuilt. It draws one polyline per path,
   coloured by class, with green entry and red exit dots.
@@ -83,7 +87,57 @@ Edit the `.js`, `.hbs` or `.css` sources, never the generated JSON. Then rebuild
 python3 grafana/build-dashboard.py                    # dataq-store: provisioning/dashboards/dataq-scene.json
 python3 grafana/build-dashboard.py --ds-uid <uid>     # your Infinity datasource has another uid
 python3 grafana/build-dashboard.py --ds-uid dataq-api --uid dataq-flow \
-    --title "DataQ Scene" --out /tmp/dataq-flow.json  # DataQ Analyzer variant
+    --title "DataQ Flow" --out /tmp/dataq-flow.json  # DataQ Analyzer variant
 ```
 
 Grafana re-reads provisioned dashboards every 10 s by default.
+
+## Occupancy dashboard
+
+**Occupancy** (uid `dataq-occupancy`) graphs periodic samples by device, area, label and count mode.
+Device, Area, Label and Count mode accept one, multiple or all values. Count modes (`All`,
+`Stationary`, `Moving` and `Unspecified` for older messages) are separate series and are never
+averaged together. `All objects` in the count-mode list is DataQ's `All` mode; the selector's
+`All` option selects every available mode. The time-group selector controls grouping from
+1 minute to 24 hours; View switches between a combined chart and separate charts by device or by
+device and area. Split view supports at most six charts; narrow the filters or use Combined for more.
+
+Each plotted integer is the nearest whole number to the arithmetic mean of the samples in that
+epoch-aligned time group. Hover over a point for the unrounded average and sample count. Sample
+timestamps mark the end of their DataQ reporting intervals, but grouping uses the timestamps
+themselves, not duration weighting. Gaps mean no samples, not zero occupancy. A group can be
+partial at the edges of the selected time range. On-change messages are not stored.
+
+The dashboard is generated with `python3 grafana/build-dashboard.py --occupancy` and included
+in the Grafana image. Its data comes from dataq-store's occupancy API, not DataQ Analyzer.
+
+## Counter dashboard
+
+In dataq-store Admin, open **Counters**, select a device, choose one or more object labels from
+the dropdown, and set the scene time zone. Choose **Add area**, name the area, then draw its
+polygon. Click a polygon in the scene to select it. Draw at least two non-touching polygons over the camera
+image. Entry and exit overlays use up to five days of retained paths; the editor displays the number
+of preview paths and flags a capped preview. Name individual directions under **Transition names**.
+The editor preserves the JPEG's aspect ratio and maps the stored 0–1000 coordinates to the full image.
+
+Saving activates live counting. Each stored path contributes at most one transition: its first and
+last points must fall in different areas. When the final sample has no timestamp, the counter
+estimates exit time from the path's birth timestamp plus its duration (`age`). Changing area
+geometry or labels starts a new rule version for incoming paths. Renaming areas or directions does
+not change classification. **Backfill all retained paths** fills missing counts in the background:
+it uses the latest rules at the time the job starts for all retained paths, without changing counts
+under older rule versions. Re-running it does not duplicate counts within a version. Normal path retention keeps the derived counts; device purge removes
+counts but keeps definitions, and device deletion removes both.
+
+In Grafana, open **Counter** (`dataq-counter`). Choose a device, counter, rule version, transitions
+and labels. **Overview** overlays arrows on the latest camera image, with counts per direction and
+an interval chart. Each area has its own color and a centered name. Arrowheads point toward the destination; the curves summarize endpoints,
+not actual routes. Click an arrow label to filter
+the dashboard to that transition. **Patterns** shows observed totals by local weekday and hour.
+Both views include a table by direction and label and support day-part and weekday filters.
+Stored path timestamps stay in UTC. The Overview timeline displays the viewer's local time;
+weekday and day-part filters and the Patterns heatmap use the scene's time zone. Night is
+assigned to the weekday it starts. Unobserved intervals are not shown as confirmed zeroes:
+the store cannot infer full recording coverage from object paths alone.
+
+Regenerate the dashboard with `python3 grafana/build-dashboard.py --counter`.

@@ -30,7 +30,8 @@ const pub = (topic, msg, retain = false) => new Promise((r) => client.publish(to
 
 await pub(`dataq/connect/${SERIAL.toLowerCase()}`, { connected: true, name: 'Test camera', location: 'Lab', model: 'P1465', address: '10.0.0.5' }, true);
 const jpeg = readFileSync(new URL('./tiny.jpg', import.meta.url));
-await pub(`dataq/image/${SERIAL}`, { image: jpeg.toString('base64'), timestamp: Date.now(), rotation: 0, aspect: '16:9' });
+await pub(`dataq/image/${SERIAL}`, { image: jpeg.toString('base64'), timestamp: Date.now(), rotation: 0,
+  aspect: '16:9', name: 'Image camera name', location: 'Image location', serial: SERIAL });
 const paths = [path(0, 'Car', 50, 10), path(1, 'Car', -40, -5), path(2, 'Human', 30, 20), path(3, 'Truck', 10, -10)];
 for (const p of paths) await pub(`dataq/path/${SERIAL}`, p);
 await pub(`dataq/path/${SERIAL}`, paths[0]); // duplicate (QoS 1 redelivery)
@@ -62,6 +63,8 @@ assert.equal(raw.type, 'image/jpeg');
 assert.ok(raw.body.equals(jpeg));
 const hist = await api(`/api/cameras/${SERIAL}/snapshots`);
 assert.equal(hist.body.data.length, 1);
+assert.equal(hist.body.data[0].name, 'Image camera name');
+assert.equal(hist.body.data[0].location, 'Image location');
 assert.ok((await api(`/api/snapshots/${hist.body.data[0].id}.jpg`)).body.equals(jpeg));
 
 // Dashboard query A (paths), with the inclusion projection the dashboard uses

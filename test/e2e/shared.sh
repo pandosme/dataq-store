@@ -11,3 +11,6 @@ for i in $(seq 1 30); do
 done
 node shared.mjs
 node admin.mjs
+node retention.mjs
+node counters.mjs
+OCCUPANCY_TEST_MQTT_URL=mqtt://127.0.0.1:18830 node occupancy.mjs

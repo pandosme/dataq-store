@@ -2,6 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { withCameraLock } from './camera-lock.js';
 import { log } from './log.js';
+import { counterAdmin } from './counter-admin.js';
 
 const SESSION_MS = 12 * 60 * 60 * 1000;
 const LOGIN_WINDOW_MS = 60 * 1000;
@@ -10,6 +11,7 @@ const assets = new Map([
   ['/admin', ['admin/index.html', 'text/html; charset=utf-8']],
   ['/admin/', ['admin/index.html', 'text/html; charset=utf-8']],
   ['/admin/app.js', ['admin/app.js', 'text/javascript; charset=utf-8']],
+  ['/admin/counters.js', ['admin/counters.js', 'text/javascript; charset=utf-8']],
   ['/admin/style.css', ['admin/style.css', 'text/css; charset=utf-8']],
 ]);
 
@@ -27,7 +29,7 @@ async function ttlIndexes(collection) {
   }
 }
 
-export function createAdmin(store, config, { HttpError, readJson, send }) {
+export function createAdmin(store, config, { HttpError, readJson, send, stats }) {
   const sessions = new Map();
   const expected = hash(config.adminPassword);
   let failures = 0;
@@ -102,6 +104,7 @@ export function createAdmin(store, config, { HttpError, readJson, send }) {
       send(res, 200, { success: true, data: {
         readOnly: config.readOnly,
         retention: config.retention,
+        cleanup: stats.retention || null,
         ttlIndexes: { paths, snapshots },
       } });
       return true;
@@ -113,8 +116,11 @@ export function createAdmin(store, config, { HttpError, readJson, send }) {
       send(res, 200, { success: true, data: cameras });
       return true;
     }
+    if (path === '/admin/api/counters' || path.startsWith('/admin/api/counters/')) {
+      return counterAdmin(store, config, { req, res, path, HttpError, readJson, send });
+    }
 
-    const match = /^\/admin\/api\/cameras\/([^/]+)\/(archive|restore|purge|retention)$/.exec(path);
+    const match = /^\/admin\/api\/cameras\/([^/]+)\/(archive|restore|purge|delete|retention)$/.exec(path);
     if (req.method !== 'POST' || !match) throw new HttpError(404, 'Not found');
     if (config.readOnly) throw new HttpError(403, 'Admin changes are disabled in read-only mode');
     let serial;
@@ -128,6 +134,9 @@ export function createAdmin(store, config, { HttpError, readJson, send }) {
     const body = await readJson(req);
     if (action === 'purge' && body?.confirm !== `PURGE ${serial}`) {
       throw new HttpError(400, 'Purge confirmation does not match');
+    }
+    if (action === 'delete' && body?.confirm !== `DELETE ${serial}`) {
+      throw new HttpError(400, 'Delete confirmation does not match');
     }
     if (action === 'retention' && (!body || typeof body !== 'object' || Array.isArray(body) || ['retentionDays', 'snapshotRetentionDays'].some((key) =>
       !(key in body) || (body[key] !== null && (!Number.isSafeInteger(body[key]) || body[key] < 0))))) {
@@ -157,14 +166,32 @@ export function createAdmin(store, config, { HttpError, readJson, send }) {
         });
         return { retentionDays: body.retentionDays, snapshotRetentionDays: body.snapshotRetentionDays };
       }
+      if (action === 'delete') {
+        try {
+          const paths = await store.paths.deleteMany({ serial });
+          const snapshots = await store.snapshots.deleteMany({ serial });
+          const occupancy = await store.occupancy.deleteMany({ serial });
+          await store.counterEvents?.deleteMany({ serial });
+          await store.counters?.deleteMany({ serial });
+          const deleted = await store.cameras.deleteOne({ serialNumber: serial });
+          if (deleted.deletedCount !== 1) throw new HttpError(409, 'Camera no longer exists; data may have been deleted');
+          return { paths: paths.deletedCount, snapshots: snapshots.deletedCount, occupancy: occupancy.deletedCount };
+        } catch (err) {
+          log.error('Admin delete failed; deletion may be partial', { serial, error: err.message });
+          throw err;
+        }
+      }
       if (!camera.archivedAt) throw new HttpError(409, 'Archive the camera before purging its data');
       try {
         const paths = await store.paths.deleteMany({ serial });
         const snapshots = await store.snapshots.deleteMany({ serial });
+        const occupancy = await store.occupancy.deleteMany({ serial });
+        await store.counterEvents?.deleteMany({ serial });
+        await store.counters?.updateMany({ serial }, { $unset: { job: '' } });
         await store.cameras.updateOne({ serialNumber: serial }, { $unset: {
           latestImage: '', latestSnapshot: '', latestSnapshotTimestamp: '',
         } });
-        return { paths: paths.deletedCount, snapshots: snapshots.deletedCount };
+        return { paths: paths.deletedCount, snapshots: snapshots.deletedCount, occupancy: occupancy.deletedCount };
       } catch (err) {
         log.error('Admin purge failed; deletion may be partial', { serial, error: err.message });
         throw err;

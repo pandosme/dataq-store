@@ -15,6 +15,16 @@ function list(name) {
     .filter(Boolean);
 }
 
+function retentionInt(name, fallback) {
+  const raw = process.env[name];
+  if (raw === undefined || raw === '') return fallback;
+  const value = Number(raw);
+  if (!/^\d+$/.test(raw) || !Number.isSafeInteger(value)) {
+    throw new Error(`${name} must be a non-negative integer number of days`);
+  }
+  return value;
+}
+
 export function loadConfig() {
   const config = {
     mqtt: {
@@ -38,13 +48,13 @@ export function loadConfig() {
     },
     retention: {
       // 0 = keep forever.
-      pathDays: int('PATH_RETENTION_DAYS', 365),
-      snapshotDays: int('SNAPSHOT_RETENTION_DAYS', 90),
+      pathDays: retentionInt('PATH_RETENTION_DAYS', 365),
+      snapshotDays: retentionInt('SNAPSHOT_RETENTION_DAYS', 90),
     },
     // Keep every snapshot in the `snapshots` collection, not only the latest per camera.
     snapshotHistory: (process.env.SNAPSHOT_HISTORY || 'true') !== 'false',
     logLevel: process.env.LOG_LEVEL || 'info',
-    adminPassword: process.env.ADMIN_PASSWORD || '',
+    adminPassword: process.env.DATAQ_ADMIN_PASSWORD || '',
     adminCookieSecure: process.env.ADMIN_COOKIE_SECURE === 'true',
     // API only: no MQTT ingest and no index/TTL changes, so a read-only MongoDB user is enough.
     // For a development instance that reads production's database.

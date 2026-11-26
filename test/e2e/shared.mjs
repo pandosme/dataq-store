@@ -5,7 +5,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import mqtt from 'mqtt';
 import assert from 'node:assert/strict';
 
-const MONGO = 'mongodb://127.0.0.1:27117';
+const MONGO = process.env.E2E_MONGO_URL || 'mongodb://127.0.0.1:27117';
 const DB = 'dataq-analyzer';
 const API = 'http://127.0.0.1:3313';
 const TOKEN = 'shared-test-token';
@@ -70,8 +70,8 @@ await startService();
 assert.doesNotMatch(stderr, /duplicate paths/);
 let idx = await db.collection('pathevents').indexes();
 assert.deepEqual(idx.find((i) => i.name === 'path_identity').partialFilterExpression, { id: { $exists: true } });
-const ttl = idx.find((i) => JSON.stringify(i.key) === '{"createdAt":1}');
-assert.equal(ttl.expireAfterSeconds, 365 * 86400, 'existing createdAt index became the TTL index');
+const createdAtIndex = idx.find((i) => JSON.stringify(i.key) === '{"createdAt":1}');
+assert.equal(createdAtIndex.expireAfterSeconds, undefined, 'existing index remains non-TTL');
 
 // --- 2. Cameras: no credentials, archived hidden, Analyzer fields mapped ------
 const cams = (await get('/api/cameras')).data;
@@ -95,7 +95,8 @@ const m = mqtt.connect('mqtt://127.0.0.1:18830');
 await new Promise((r) => m.on('connect', r));
 const pub = (t, msg) => new Promise((r) => m.publish(t, JSON.stringify(msg), { qos: 1 }, r));
 await pub('dataq/image/CAM1', { image: jpegNew.toString('base64'), timestamp: now, aspect: '16:9' });
-const fresh = { ...path(now, { bx: 70 }), id: 'c', createdAt: undefined, updatedAt: undefined, __v: undefined };
+const samples = [{ x: 1, y: 1, d: 0, t: 1, lat: 55.6, lon: 13.1 }, { x: 2, y: 2, d: 0, t: 2 }];
+const fresh = { ...path(now, { bx: 70, path: samples }), id: 'c', createdAt: undefined, updatedAt: undefined, __v: undefined };
 await pub('dataq/path/CAM1', fresh);
 await pub('dataq/path/CAM1', fresh);
 await sleep(1000);
@@ -105,6 +106,8 @@ const raw = await db.collection('cameras').findOne({ serialNumber: 'CAM1' });
 assert.equal(raw.latestSnapshot, jpegOld.toString('base64'), "Analyzer's latestSnapshot left untouched");
 assert.equal(raw.password, 'camera-secret', "Analyzer's camera document otherwise intact");
 assert.equal(await db.collection('pathevents').countDocuments({ id: 'c' }), 1, 'redelivered path stored once');
+assert.deepEqual((await db.collection('pathevents').findOne({ id: 'c' })).path, samples);
+assert.deepEqual((await post('/api/paths/query', { query: { serial: 'CAM1', id: 'c' } })).data[0].path, samples);
 // A path without id (old DataQ) is recognised by serial/timestamp/class/birth point.
 const noId = { ...path(now - 100, { bx: 80 }), createdAt: undefined, updatedAt: undefined, __v: undefined };
 await pub('dataq/path/CAM1', noId);

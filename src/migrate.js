@@ -14,6 +14,7 @@ import { MongoClient, Binary } from 'mongodb';
 import { connectDb } from './db.js';
 import { pathUpsert } from './identity.js';
 import { setLogLevel } from './log.js';
+import { retentionDays } from './retention.js';
 
 setLogLevel(process.env.LOG_LEVEL || 'info');
 
@@ -38,8 +39,8 @@ const dryRun = args['dry-run'];
 const BATCH = Number(args.batch);
 const DAY_MS = 86400000;
 const retention = {
-  pathDays: Number(process.env.PATH_RETENTION_DAYS ?? 365),
-  snapshotDays: Number(process.env.SNAPSHOT_RETENTION_DAYS ?? 90),
+  pathDays: retentionDays(Number(process.env.PATH_RETENTION_DAYS || 365), 365, 'PATH_RETENTION_DAYS'),
+  snapshotDays: retentionDays(Number(process.env.SNAPSHOT_RETENTION_DAYS || 90), 90, 'SNAPSHOT_RETENTION_DAYS'),
 };
 const target = { url: process.env.MONGO_URL || 'mongodb://localhost:27017', db: process.env.MONGO_DB || 'dataq-store' };
 
@@ -62,8 +63,7 @@ function upsertOp(doc) {
   return { updateOne: { filter, update, upsert: true } };
 }
 
-async function migratePaths(source, store) {
-  const cutoff = retention.pathDays ? new Date(Date.now() - retention.pathDays * DAY_MS) : null;
+async function migratePaths(source, store, policies) {
   const stats = { read: 0, inserted: 0, existing: 0, invalid: 0, expired: 0 };
   let oldest = null;
   let ops = [];
@@ -88,8 +88,11 @@ async function migratePaths(source, store) {
     stats.read++;
     const doc = toPathDoc(src);
     if (!doc) { stats.invalid++; continue; }
-    // TTL would delete these at once; don't copy them.
-    if (cutoff && doc.createdAt < cutoff) { stats.expired++; continue; }
+    const days = retentionDays(policies.get(doc.serial)?.retentionDays, retention.pathDays, `Camera ${doc.serial} path retention`);
+    if (days && typeof doc.timestamp === 'number' && doc.timestamp < Date.now() - days * DAY_MS) {
+      stats.expired++;
+      continue;
+    }
     if (!oldest || doc.createdAt < oldest) oldest = doc.createdAt;
     ops.push(upsertOp(doc));
     if (ops.length >= BATCH) await flush();
@@ -151,11 +154,15 @@ async function migrateCameras(source, store, format) {
 }
 
 // Snapshot history exists only in dataq-store sources.
-async function migrateSnapshots(source, store) {
-  const stats = { read: 0, inserted: 0, existing: 0 };
-  const cutoff = retention.snapshotDays ? new Date(Date.now() - retention.snapshotDays * DAY_MS) : null;
-  for await (const src of source.collection('snapshots').find(cutoff ? { timestamp: { $gte: cutoff } } : {})) {
+async function migrateSnapshots(source, store, policies) {
+  const stats = { read: 0, inserted: 0, existing: 0, expired: 0 };
+  for await (const src of source.collection('snapshots').find({})) {
     stats.read++;
+    const days = retentionDays(policies.get(src.serial)?.snapshotRetentionDays, retention.snapshotDays, `Camera ${src.serial} snapshot retention`);
+    if (days && src.timestamp instanceof Date && src.timestamp.getTime() < Date.now() - days * DAY_MS) {
+      stats.expired++;
+      continue;
+    }
     if (dryRun) continue;
     const { _id, ...doc } = src;
     const r = await store.snapshots.updateOne({ serial: doc.serial, timestamp: doc.timestamp },
@@ -174,7 +181,7 @@ console.log(`target ${target.db}${dryRun ? ' (dry run, nothing is written)' : ''
 console.log(`retention: paths ${retention.pathDays || 'forever'} days, snapshots ${retention.snapshotDays || 'forever'} days`);
 
 async function openTarget() {
-  if (!dryRun) return connectDb({ mongo: target, retention }); // also creates indexes and TTL
+  if (!dryRun) return connectDb({ mongo: target, retention }); // also creates indexes and migrates old TTL indexes
   const client = new MongoClient(target.url, { appName: 'dataq-store-migrate' });
   await client.connect();
   const db = client.db(target.db);
@@ -183,8 +190,10 @@ async function openTarget() {
 const store = await openTarget();
 const started = Date.now();
 console.log('cameras', await migrateCameras(source, store, args.format));
-if (args.format === 'store') console.log('snapshots', await migrateSnapshots(source, store));
-console.log('paths', await migratePaths(source, store));
+const policyRows = await store.cameras.find({}, { projection: { serialNumber: 1, retentionDays: 1, snapshotRetentionDays: 1 } }).toArray();
+const policies = new Map(policyRows.map((camera) => [camera.serialNumber, camera]));
+if (args.format === 'store') console.log('snapshots', await migrateSnapshots(source, store, policies));
+console.log('paths', await migratePaths(source, store, policies));
 console.log(`done in ${((Date.now() - started) / 1000).toFixed(1)} s`);
 await sourceClient.close();
 await store.client.close();

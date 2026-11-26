@@ -21,8 +21,8 @@ Steps:
 
 1. Create a user with `readWrite` on Analyzer's database (see step 1 below, with `dataq-analyzer`
    instead of `dataq-store`).
-2. Check the oldest path, and set `PATH_RETENTION_DAYS` so the TTL doesn't delete history you want
-   to keep (`0` = keep forever).
+2. Check the oldest path, and set `PATH_RETENTION_DAYS` so daily cleanup doesn't delete history you
+   want to keep (`0` = keep forever). Review any per-camera overrides as well.
 3. Stop Analyzer.
 4. Remove duplicate paths, which Analyzer may have stored on MQTT redeliveries. Dedupe only removes
    copies whose content is identical; different paths that share a timestamp are kept. Run a dry run first,
@@ -38,7 +38,8 @@ Steps:
 6. If dataq-store had already run with its own database, copy the gap from it with
    `src/migrate.js --format store`, as in section B step 3.5.
 
-To go back, stop dataq-store and start Analyzer. Its data and fields are intact.
+Before going back, review retention and indexes: daily cleanup may have deleted data, and dataq-store
+rebuilds the old TTL indexes without expiry.
 
 ## B. Copy into a separate database
 
@@ -60,8 +61,8 @@ identity (see `src/identity.js`), so anything already present is skipped.
 - Camera credentials (`username`, `password`) and Analyzer's per-camera settings.
 - Archived (removed) cameras.
 - Users, counters and occupancy data.
-- Paths older than `PATH_RETENTION_DAYS`. The TTL index would delete them immediately anyway. Set it
-  to `0` before migrating if you want to keep everything.
+- Paths older than their target camera's retention, or `PATH_RETENTION_DAYS` when it has no override.
+  Age is based on the path timestamp. Set the applicable value to `0` to keep all history.
 
 ### 1. Create a database user for dataq-store
 

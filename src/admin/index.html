@@ -3,51 +3,186 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
   <title>DataQ Store administration</title>
   <link rel="stylesheet" href="/admin/style.css">
   <script src="/admin/app.js" defer></script>
 </head>
 <body>
-  <main>
-    <h1>DataQ Store administration</h1>
-    <p id="message" role="status" aria-live="polite"></p>
-    <section id="login">
-      <h2>Sign in</h2>
-      <form id="login-form">
-        <label for="password">Admin password</label>
-        <input id="password" type="password" autocomplete="current-password" required>
-        <button type="submit">Sign in</button>
-      </form>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">DQ</span>
+        <div><strong>DataQ Store</strong><span>Administration</span></div>
+      </div>
+      <span class="header-label">Management console</span>
+    </div>
+  </header>
+  <main class="workspace">
+    <p id="message" class="message" role="status" aria-live="polite"></p>
+    <section id="login" class="login-layout">
+      <div class="login-card">
+        <p class="eyebrow">DATAQ STORE</p>
+        <h1>Welcome back</h1>
+        <p class="muted">Sign in to manage your devices and storage settings.</p>
+        <form id="login-form">
+          <label for="password">Admin password</label>
+          <input id="password" type="password" autocomplete="current-password" required>
+          <button class="button button-primary login-button" type="submit">Sign in</button>
+        </form>
+        <p class="login-note">Access is protected by your administration password.</p>
+      </div>
     </section>
     <section id="admin" hidden>
-      <div class="heading">
-        <h2>Cameras</h2>
-        <button id="logout" type="button">Sign out</button>
+      <div class="page-heading">
+        <div>
+          <p class="eyebrow">MANAGEMENT CONSOLE</p>
+          <h1>Administration</h1>
+          <p class="muted">Manage connected devices and your data retention settings.</p>
+        </div>
+        <button id="logout" class="button button-secondary" type="button">Sign out</button>
       </div>
-      <p id="mode"></p>
-      <p>Archived cameras are hidden from the dashboard and ignored by this store's ingestion.
-        Other applications using the database may still read or write these records.</p>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Camera</th><th>Serial</th><th>State</th><th>Path retention</th><th>Snapshot retention</th><th>Actions</th></tr></thead>
-          <tbody id="cameras"></tbody>
-        </table>
+
+      <div class="tabs" role="tablist" aria-label="Administration sections">
+        <button id="devices-tab" class="tab" type="button" role="tab" aria-selected="true"
+          aria-controls="devices-panel" tabindex="0">Devices</button>
+        <button id="counters-tab" class="tab" type="button" role="tab" aria-selected="false"
+          aria-controls="counters-panel" tabindex="-1">Counters</button>
       </div>
-      <h2>Retention</h2>
-      <p>Per-camera retention settings are proposals for review only. They are not enforced by dataq-store.
-        Existing MongoDB TTL indexes remain active and can remove data regardless of these settings.</p>
-      <p id="defaults"></p>
-      <ul id="indexes"></ul>
+
+      <section id="devices-panel" role="tabpanel" aria-labelledby="devices-tab" tabindex="0">
+        <div class="section-heading">
+          <div>
+            <h2>Devices</h2>
+            <p class="muted">View and manage the devices known to this store.</p>
+          </div>
+          <span id="mode" class="mode-badge"></span>
+        </div>
+
+        <div class="summary-grid" aria-label="Device summary">
+          <div class="summary-card"><span>Total devices</span><strong id="total-count">0</strong></div>
+          <div class="summary-card"><span>Active</span><strong id="active-count">0</strong></div>
+          <div class="summary-card"><span>Archived</span><strong id="archived-count">0</strong></div>
+        </div>
+
+        <section class="card" aria-labelledby="devices-list-title">
+          <div class="card-heading">
+            <div>
+              <h3 id="devices-list-title">Device list</h3>
+              <p class="muted">Manage device status, retention and stored data in the connected database.</p>
+            </div>
+          </div>
+          <div class="table-wrap" role="region" aria-label="Device list table" tabindex="0">
+            <table>
+              <thead><tr><th scope="col">Device</th><th scope="col">Serial</th><th scope="col">Status</th><th scope="col">Path retention</th><th scope="col">Snapshot retention</th><th scope="col">Actions</th></tr></thead>
+              <tbody id="cameras"></tbody>
+            </table>
+          </div>
+          <p class="card-note">Active means not archived; it does not indicate connection status.
+            Archived devices are hidden from dashboards and ignored by ingestion.
+            Deleted devices can reappear when they publish new MQTT messages. Other applications
+            using the database may still read or write these records.</p>
+        </section>
+
+        <section class="card retention-card" aria-labelledby="retention-title">
+          <div class="card-heading">
+            <div>
+              <h3 id="retention-title">Retention &amp; cleanup</h3>
+              <p class="muted">Global defaults and cleanup status for the connected database.</p>
+            </div>
+          </div>
+          <div class="retention-content">
+            <p>Writable dataq-store instances clean up expired data daily at 03:00 UTC. Changes take
+              effect at the next cleanup. Existing TTL indexes shown below can delete data independently.
+              Occupancy data is kept until the device is purged or deleted.</p>
+            <p id="cleanup"></p>
+            <p id="defaults"></p>
+            <h4>TTL indexes</h4>
+            <ul id="indexes"></ul>
+          </div>
+        </section>
+      </section>
+
+      <section id="counters-panel" role="tabpanel" aria-labelledby="counters-tab" tabindex="0" hidden>
+        <div class="section-heading">
+          <div><h2>Counters</h2><p class="muted">Count movements between entry and exit areas.</p></div>
+          <button id="counter-load" class="button button-secondary" type="button">Load counters</button>
+        </div>
+        <p id="counter-message" class="counter-message" role="status"></p>
+        <form id="counter-form" class="counter-form" hidden>
+          <section class="card counter-card" aria-labelledby="counter-setup-heading">
+            <h3 id="counter-setup-heading">Counter setup</h3>
+            <div class="counter-grid">
+              <label>Counter <select id="counter-select"></select></label>
+              <label>Device <select id="counter-device" required></select></label>
+            </div>
+            <fieldset id="counter-fields" class="counter-grid" aria-label="Counting rules">
+              <label>Counter name <input id="counter-name" required maxlength="100"></label>
+              <details id="counter-label-menu" class="counter-label-menu">
+                <summary><span>Object labels</span><span id="counter-label-summary">Select labels</span></summary>
+                <div id="counter-labels" class="counter-label-options" role="group" aria-label="Object labels"></div>
+              </details>
+              <label>Scene time zone <input id="counter-zone" required value="UTC" placeholder="Europe/Stockholm">
+                <small class="muted">Used for weekday and time-of-day filters.</small>
+              </label>
+            </fieldset>
+          </section>
+          <section class="card counter-card" aria-labelledby="counter-scene-heading">
+            <div class="counter-toolbar">
+              <div><h3 id="counter-scene-heading">Scene editor</h3><p id="counter-area-hint" class="muted"></p></div>
+              <button id="counter-area-add" class="button button-secondary" type="button">Add area</button>
+            </div>
+            <fieldset class="counter-toolbar counter-preview-tools" aria-label="Preview options">
+              <label><input id="counter-entry" type="checkbox" checked> Entry points</label>
+              <label><input id="counter-exit" type="checkbox" checked> Exit points</label>
+              <label>Days back <select id="counter-days"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
+              <button id="counter-preview" class="action-button" type="button">Refresh preview</button>
+              <small id="counter-preview-status" class="muted" role="status"></small>
+            </fieldset>
+            <div class="counter-scene"><canvas id="counter-scene" width="800" height="450" aria-label="Camera image, path endpoints and counting areas"></canvas></div>
+            <div class="counter-grid">
+              <label>Selected area <select id="counter-area"></select></label>
+              <label>Area name <input id="counter-area-name" maxlength="100"></label>
+              <button id="counter-area-remove" class="action-button danger" type="button">Remove area</button>
+            </div>
+            <details class="counter-detail"><summary>Edit vertices numerically</summary><div id="counter-vertices"></div>
+              <button id="counter-vertex-add" class="action-button" type="button">Add vertex</button>
+            </details>
+            <details class="counter-detail"><summary>Transition names</summary><div id="counter-transitions" class="counter-grid"></div></details>
+          </section>
+          <section class="card counter-card counter-toolbar" aria-label="Counter actions">
+            <button id="counter-save" class="button button-primary">Save counter</button>
+            <button id="counter-backfill" class="button button-secondary" type="button">Backfill all retained paths</button>
+            <button id="counter-cancel" class="action-button" type="button" hidden>Cancel backfill</button>
+            <progress id="counter-progress" aria-label="Backfill progress" value="0" max="1" hidden></progress>
+            <span id="counter-job" role="status"></span>
+          </section>
+        </form>
+      </section>
     </section>
   </main>
-  <dialog id="action-dialog" aria-labelledby="dialog-title">
+  <dialog id="action-dialog" aria-labelledby="dialog-title" aria-describedby="dialog-description">
     <form method="dialog">
       <h2 id="dialog-title"></h2>
       <p id="dialog-description"></p>
       <div id="dialog-fields"></div>
-      <button value="cancel" formnovalidate>Cancel</button>
-      <button value="confirm">Confirm</button>
+      <div class="dialog-actions">
+        <button class="button button-secondary" value="cancel" formnovalidate>Cancel</button>
+        <button class="button button-primary" value="confirm">Confirm</button>
+      </div>
     </form>
   </dialog>
+  <dialog id="counter-area-dialog" aria-labelledby="counter-area-title">
+    <form method="dialog">
+      <h2 id="counter-area-title">Add a counting area</h2>
+      <p>Name the area, then click the image to place its first three vertices.</p>
+      <label>Area name <input id="counter-new-area-name" required maxlength="100" autofocus></label>
+      <div class="dialog-actions">
+        <button class="button button-secondary" value="cancel" formnovalidate>Cancel</button>
+        <button class="button button-primary" value="add">Add area</button>
+      </div>
+    </form>
+  </dialog>
+  <script type="module" src="/admin/counters.js"></script>
 </body>
 </html>

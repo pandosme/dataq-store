@@ -1,45 +1,77 @@
-# dataq-store always runs. MongoDB and Grafana are optional profiles:
-#   docker compose up -d                                   # use your own MongoDB/Grafana
-#   docker compose --profile mongo up -d                   # + MongoDB
-#   docker compose --profile mongo --profile grafana up -d # + MongoDB + Grafana
+# Standalone installation. Configure .env before starting; see README.md.
 services:
   dataq-store:
-    build: .
-    image: dataq-store:latest
-    container_name: dataq-store
+    image: ${DATAQ_STORE_IMAGE:-dataq-store:local}
+    build:
+      context: .
+      dockerfile: Dockerfile
     restart: unless-stopped
-    env_file: .env
+    depends_on:
+      mongo:
+        condition: service_healthy
     ports:
-      - "${PORT:-3310}:3310"
+      - "${BIND_ADDRESS:-127.0.0.1}:${DATAQ_API_PORT:-3310}:3310"
     environment:
       PORT: "3310"
+      MONGO_URL: mongodb://mongo:27017
+      MONGO_DB: ${MONGO_DB:-dataq-store}
+      MQTT_URL: ${STACK_MQTT_URL:?set STACK_MQTT_URL in .env}
+      MQTT_USERNAME: ${MQTT_USERNAME:-}
+      MQTT_PASSWORD: ${MQTT_PASSWORD:-}
+      MQTT_TOPIC_PREFIX: ${MQTT_TOPIC_PREFIX:-dataq}
+      MQTT_CLIENT_ID: ${MQTT_CLIENT_ID:?set a unique MQTT_CLIENT_ID in .env}
+      API_TOKENS: ${API_TOKENS:-${DATAQ_STORE_TOKEN:?set DATAQ_STORE_TOKEN in .env}}
+      API_MAX_RESULTS: ${API_MAX_RESULTS:-50000}
+      API_MAX_TIME_MS: ${API_MAX_TIME_MS:-30000}
+      DATAQ_ADMIN_PASSWORD: ${DATAQ_ADMIN_PASSWORD:?set DATAQ_ADMIN_PASSWORD in .env}
+      ADMIN_COOKIE_SECURE: ${ADMIN_COOKIE_SECURE:-false}
+      PATH_RETENTION_DAYS: ${PATH_RETENTION_DAYS:-365}
+      SNAPSHOT_RETENTION_DAYS: ${SNAPSHOT_RETENTION_DAYS:-90}
+      SNAPSHOT_HISTORY: ${SNAPSHOT_HISTORY:-true}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    networks: [frontend, database]
 
   mongo:
     image: mongo:8
-    container_name: dataq-store-mongo
-    profiles: [mongo]
     restart: unless-stopped
     volumes:
       - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet --eval \"db.adminCommand('ping').ok\" | grep -q 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    networks: [database]
 
-  # Needs GRAFANA_ADMIN_PASSWORD and DATAQ_STORE_TOKEN in .env (empty admin password = Grafana's
-  # default admin/admin with a forced change at first login).
   grafana:
-    image: grafana/grafana:13.0.2
-    container_name: dataq-store-grafana
-    profiles: [grafana]
+    image: ${DATAQ_GRAFANA_IMAGE:-dataq-store-grafana:local}
+    build:
+      context: .
+      dockerfile: grafana/Dockerfile
     restart: unless-stopped
+    depends_on:
+      dataq-store:
+        condition: service_healthy
     ports:
-      - "${GRAFANA_PORT:-3000}:3000"
+      - "${BIND_ADDRESS:-127.0.0.1}:${GRAFANA_PORT:-3300}:3000"
     environment:
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}
-      GF_PLUGINS_PREINSTALL: yesoreyeram-infinity-datasource,volkovlabs-echarts-panel,marcusolsson-dynamictext-panel
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
       DATAQ_STORE_URL: http://dataq-store:3310
-      DATAQ_STORE_TOKEN: ${DATAQ_STORE_TOKEN:-}
+      DATAQ_STORE_TOKEN: ${DATAQ_STORE_TOKEN:?set DATAQ_STORE_TOKEN in .env}
     volumes:
-      - ./grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
-      - ./grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
       - grafana-data:/var/lib/grafana
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 30s
+    networks: [frontend]
+
+networks:
+  frontend:
+  database:
+    internal: true
 
 volumes:
   mongo-data:

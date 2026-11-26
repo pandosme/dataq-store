@@ -1,16 +1,20 @@
 # dataq-store
 
 dataq-store saves what DataQ cameras publish over MQTT
-(object paths and scene snapshots) in MongoDB, and serves it read-only to Grafana. It ships with a
-ready-made Grafana dashboard, **DataQ Scene**, with these panels:
+(object paths, scene snapshots and periodic occupancy samples) in MongoDB, and serves it read-only to Grafana. It ships with a
+ready-made Grafana dashboard, **DataQ Flow**, with these panels:
 
 - **Flow:** paths drawn over the camera view.
 - **Dwell:** a heatmap of where objects spend time.
 - **Placement:** a heatmap of where objects move.
 - **Objects per label:** counts per label and direction.
 
-It is a lightweight alternative to DataQ Analyzer when Grafana is your front end. Both have the same
-API (see [API.md](API.md)), so the dashboard works against either one.
+The **Occupancy** dashboard graphs periodic occupancy averages by device, area, label and count mode.
+The **Counter** dashboard shows directional counts between named areas in a camera scene.
+
+It is a lightweight alternative to DataQ Analyzer when Grafana is your front end. DataQ Flow uses
+API endpoints shared with DataQ Analyzer (see [API.md](API.md)). Occupancy uses dataq-store's
+occupancy API.
 
 ```
 Cameras (DataQ) ──MQTT──▶ broker ──▶ dataq-store ──▶ MongoDB
@@ -22,8 +26,8 @@ Cameras (DataQ) ──MQTT──▶ broker ──▶ dataq-store ──▶ Mongo
 
 - **Required:** Axis cameras with DataQ, publishing to an MQTT broker you can reach.
 - **Required:** Docker with Compose.
-- **Optional:** your own MongoDB (6 or later) and Grafana (11 or later). If you don't have them,
-  the compose file can start both.
+- An MQTT broker reachable by the Docker host. The Compose stack includes MongoDB and Grafana,
+  but not an MQTT broker.
 
 Grafana can't read MongoDB directly (the MongoDB datasource is Enterprise-only), which is why
 dataq-store has an API.
@@ -32,13 +36,16 @@ dataq-store has an API.
 
 | Collection | Content | Retention |
 |---|---|---|
-| `pathevents` | One document per DataQ path, stored exactly as published, plus `serial` and `createdAt` | TTL on `createdAt`, `PATH_RETENTION_DAYS` (default 365) |
-| `snapshots` | Snapshot history: `{serial, timestamp, image: <binary JPEG>, rotation, aspectRatio}` | TTL on `timestamp`, `SNAPSHOT_RETENTION_DAYS` (default 90) |
+| `pathevents` | One document per DataQ path, stored exactly as published, plus `serial` and `createdAt` | Daily cleanup by path `timestamp`; per-camera or `PATH_RETENTION_DAYS` (default 365) |
+| `snapshots` | Snapshot history: `{serial, timestamp, image: <binary JPEG>, rotation, aspectRatio, name, location}`; name and location are included when supplied | Daily cleanup by `timestamp`; per-camera or `SNAPSHOT_RETENTION_DAYS` (default 90) |
+| `occupancy` | Periodic samples, including original numeric `timestamp`, `periodic`, area, count mode, location and label values | Kept until the device is purged or deleted; no automatic occupancy retention |
 | `cameras` | One document per camera: metadata from `connect`, `lastSeen`, `latestImage` | kept |
 
 Design choices:
 
 - **DataQ field names are kept unchanged.** Dashboards and queries written for DataQ work as they are.
+- Optional `path[].lat` and `path[].lon` coordinates are retained and available through the path API
+  for clients that need geographic data.
 - **`timestamp` stays in epoch ms.** Grafana's `${__from}`/`${__to}` are epoch ms too.
 - **JPEGs are stored as binary**, which is 25% smaller than base64. The API converts back to base64
   for Grafana. No GridFS: snapshots are about 50 kB.
@@ -52,27 +59,62 @@ Design choices:
 
 ## MQTT topics
 
-dataq-store subscribes, with QoS 1, to `<prefix>/path/+`, `<prefix>/image/+` and `<prefix>/connect/+`.
+dataq-store subscribes, with QoS 1, to `<prefix>/path/+`, `<prefix>/image/+`, `<prefix>/connect/+`
+and `<prefix>/occupancy/+/+`. The last topic segment is the area name and must not contain `/`.
+Only occupancy messages with a positive numeric `periodic` interval in minutes are stored;
+missing or null `periodic` means on-change and is ignored. The payload area and serial must match
+the topic, and timestamp and non-negative label values must be numeric. The `count` mode can be
+`All`, `Stationary` or `Moving`; if absent or null it is recorded as `Unspecified`. A missing or
+empty name falls back to the serial. Invalid periodic messages are logged and skipped. Exact MQTT
+redeliveries are deduplicated.
 The default prefix is `dataq`, which is DataQ's own default. All other topics are ignored.
 
 The broker user only needs read access to `dataq/#`.
 
-## Install
+## Standalone installation
+
+The Compose stack runs separate dataq-store, MongoDB and Grafana containers.
+The dataq-store and Grafana images are built locally; the Grafana image includes the dashboards,
+their datasource provisioning and the required plugins. MongoDB and Grafana data persist in named
+Docker volumes. MongoDB is not exposed on a host port.
+
+**Existing installations:** this replaces the previous Compose deployment, which could use an
+external MongoDB. The new stack starts with an **empty local database**; it does not migrate data
+from dart. Back up the existing database and plan and test any data migration before switching.
+Do not use the legacy pull-based updater with this version: its Compose configuration is
+incompatible. Do not point two writable instances at the same database.
 
 ```bash
 git clone <this repo> dataq-store && cd dataq-store
 cp .env.example .env
-openssl rand -hex 32   # use as API_TOKENS (and DATAQ_STORE_TOKEN if you use the bundled Grafana)
-$EDITOR .env           # MQTT_URL / credentials, MONGO_URL, API_TOKENS
+openssl rand -hex 32   # use a new value for DATAQ_STORE_TOKEN
+$EDITOR .env           # set STACK_MQTT_URL, unique MQTT_CLIENT_ID, token and passwords
 ```
 
-Then start the variant that matches what you have:
+Choose a unique `MQTT_CLIENT_ID` for each active instance, including dart. Otherwise the broker
+will disconnect the other client. Set `DATAQ_ADMIN_PASSWORD` and `GRAFANA_ADMIN_PASSWORD` to different
+strong passwords. If `API_TOKENS` is set, it must include `DATAQ_STORE_TOKEN`.
 
-| You have | Start | Set in `.env` |
-|---|---|---|
-| MongoDB and Grafana | `docker compose up -d` | `MONGO_URL` to your MongoDB |
-| Grafana, no MongoDB | `docker compose --profile mongo up -d` | `MONGO_URL=mongodb://mongo:27017` |
-| Neither | `docker compose --profile mongo --profile grafana up -d` | also `GRAFANA_ADMIN_PASSWORD`, `DATAQ_STORE_TOKEN` |
+```bash
+docker compose up -d --build --wait
+```
+
+Open Grafana at `http://localhost:3300` (user `admin`, password from `.env`); open the separate
+camera administration at `http://localhost:3310/admin`. Both ports bind to localhost by default.
+Grafana applies the initial admin password when its data volume is created; changing it in `.env`
+later does not reset an existing Grafana password.
+`BIND_ADDRESS`, `DATAQ_API_PORT` and `GRAFANA_PORT` can be changed in `.env`. Use a protected HTTPS
+reverse proxy for remote access and set `ADMIN_COOKIE_SECURE=true` when serving the admin over HTTPS.
+Keep `COMPOSE_PROJECT_NAME` unchanged when upgrading: changing it creates separate Docker volumes.
+When upgrading from a version with the GeoLocation dashboard, `docker compose up -d --build --wait
+--remove-orphans` also removes the old map service container. The old map archive in `map-data/`
+is not removed automatically.
+
+`docker compose down` stops the stack without deleting the data volumes. Back up MongoDB and
+Grafana before upgrades; `docker compose down -v` **deletes** both volumes. MongoDB has no
+authentication in this bundled configuration: it is isolated on a private Docker network, not
+published to the host, and must not be exposed or connected to untrusted containers. Docker-host
+administrators can still access it.
 
 Check that data is coming in:
 
@@ -83,14 +125,14 @@ curl -s http://localhost:3310/api/health
 `mqttConnected` should be `true`, and `messages.stored` should grow as cameras publish.
 Snapshots arrive at the interval set in DataQ, typically hourly.
 
-### MongoDB you already run
+### Publishing images
 
-Create a database user for dataq-store with `readWrite` on its own database, for example
-`dataq-store`. Then put that user in `MONGO_URL`:
-
-```
-MONGO_URL=mongodb://dataq-store:<password>@mongo.example:27017/dataq-store?authSource=dataq-store
-```
+The stack uses two custom images because the API and Grafana run as separate containers.
+To publish later, assign versioned Docker Hub image names to `DATAQ_STORE_IMAGE` and
+`DATAQ_GRAFANA_IMAGE`, then run `docker compose build` and `docker compose push`. Distribute
+`docker-compose.yml` and `.env.example` with the image names; set those names in `.env` on the
+target host and run `docker compose up -d --wait` without `--build`. MongoDB and TileServer use
+their upstream images. The map archive is not included in either custom image.
 
 ### Grafana you already run
 
@@ -98,7 +140,7 @@ Grafana never talks to MongoDB. The dashboard reads everything from dataq-store'
 through the Infinity datasource, using a bearer token:
 
 ```text
-dataq-store (REST) ◀── Infinity datasource "dataq-store" ◀── DataQ Scene dashboard
+dataq-store (REST) ◀── Infinity datasource "dataq-store" ◀── DataQ Flow dashboard
                           (bearer token)                      (Business Charts + Business Text)
 ```
 
@@ -166,7 +208,8 @@ Only plugin or environment changes need a Grafana restart. A provisioned dashboa
 
 ## Configuration
 
-All settings are environment variables; see [.env.example](.env.example).
+All application settings are environment variables; see [.env.example](.env.example). Compose maps
+`STACK_MQTT_URL` to the application's `MQTT_URL` and sets `MONGO_URL` to the bundled MongoDB.
 
 | Variable | Default | Purpose |
 |---|---|---|
@@ -176,11 +219,11 @@ All settings are environment variables; see [.env.example](.env.example).
 | `MQTT_CLIENT_ID` | random | Set a fixed id so the broker keeps the QoS 1 session across restarts |
 | `MONGO_URL`, `MONGO_DB` | `mongodb://localhost:27017`, `dataq-store` | MongoDB |
 | `API_TOKENS` | (required) | Comma-separated bearer tokens for the API |
-| `ADMIN_PASSWORD` | (empty, disabled) | Password for the separate admin interface |
+| `DATAQ_ADMIN_PASSWORD` | (empty, disabled) | Password for the separate admin interface |
 | `ADMIN_COOKIE_SECURE` | `false` | Set to `true` when the admin interface is served over HTTPS |
 | `PORT` | `3310` | API port |
 | `API_MAX_RESULTS`, `API_MAX_TIME_MS` | `50000`, `30000` | Caps per request |
-| `PATH_RETENTION_DAYS`, `SNAPSHOT_RETENTION_DAYS` | `365`, `90` | `0` = keep forever. Changing a value updates the TTL index at startup |
+| `PATH_RETENTION_DAYS`, `SNAPSHOT_RETENTION_DAYS` | `365`, `90` | Global default retention in days; `0` = keep forever. Cameras can override each independently |
 | `SNAPSHOT_HISTORY` | `true` | `false` keeps only the latest snapshot per camera |
 
 ## Security
@@ -193,26 +236,46 @@ All settings are environment variables; see [.env.example](.env.example).
 
 ## Managing cameras
 
-Set a strong, unique `ADMIN_PASSWORD` in the service's environment and restart it. Open
-`http://localhost:3310/admin` (development: `http://localhost:3311/admin`). With no password the
+Set a strong, unique `DATAQ_ADMIN_PASSWORD` in the service's environment and restart it. Open
+`http://localhost:3310/admin`. With no password the
 interface is disabled. The admin password is separate from the Grafana API tokens. Sessions expire
 after 12 hours or a service restart; sign-in attempts are rate limited.
 
-The interface lists active and archived cameras, archives or restores them, and permanently purges
-an archived camera's paths and snapshots after typed confirmation. Archiving hides the camera from
+The **Devices** tab lists active and archived cameras, archives or restores them, and permanently purges
+an archived camera's paths, snapshots and occupancy after typed confirmation. Archiving hides the camera from
 Grafana and stops this dataq-store instance ingesting its messages. Purging retains the archived
-camera record, but removes its paths, snapshot history and latest snapshot, including Analyzer's
+camera record, but removes its paths, occupancy, snapshot history and latest snapshot, including Analyzer's
 latest snapshot when present. A failed purge can be partial; check the logs before retrying.
+The **Delete** action removes a device's camera record, paths, snapshots and occupancy after typed confirmation,
+whether it is active or archived. New MQTT messages can create it again. A failed delete can be
+partial; check the logs before retrying.
+The **Counters** tab is a placeholder; counter management is not yet available.
 Actions are logged. Other applications sharing the database may still write to it, and multiple
 dataq-store instances do not coordinate their ingestion with these actions.
 
-Per-camera retention values can be saved as **proposals only**: they are not enforced. The interface
-shows existing TTL indexes, which continue to expire data. A cleanup job and TTL migration need
-separate review before per-camera policies become effective.
+Per-camera path and snapshot retention values apply at the next daily cleanup. Blank uses the
+corresponding global default; `0` keeps that type of data forever. Cleanup runs at 03:00 UTC while
+the service is running, including for archived cameras. If the service is down at that time, that
+day's run is missed. Paths use their own epoch-millisecond `timestamp`, including migrated history;
+snapshot history uses its BSON Date `timestamp`. Data without a matching camera or with a missing or
+wrong-type timestamp is not cleaned up. The camera's latest image is retained separately.
+
+**Before deploying this version:** review existing per-camera values, global defaults and backups.
+The first cleanup can permanently delete older data. On startup, the service automatically rebuilds
+existing `pathevents.createdAt` and `snapshots.timestamp` TTL indexes without TTL, preserving their
+other supported options. This affects all applications sharing the database. The MongoDB user needs
+`dropIndex` and `createIndex` privileges as well as read/write access to the data and the
+`dataq_store_metadata` collection; `readWrite` on the database normally provides these privileges.
+The rebuild is not atomic. An interrupted migration is recorded and retried on startup; errors or
+unexpected TTL indexes stop startup. Only run one writable dataq-store instance per database.
+Rolling back to an older version can recreate TTL expiry and requires separate review.
+
+The admin page shows the next run and the last result for that instance; these are reset on restart.
+Cleanup failures are logged and shown there; some cameras may already have been cleaned up, and the
+next daily run is still scheduled.
 
 The admin interface uses password sessions, not multi-user accounts. Use it only on a trusted network
-or through an HTTPS reverse proxy; set `ADMIN_COOKIE_SECURE=true` when using HTTPS. The development
-stack's `READ_ONLY=true` blocks every admin write, even if its database credentials allow writes.
+or through an HTTPS reverse proxy; set `ADMIN_COOKIE_SECURE=true` when using HTTPS.
 
 ## Running next to DataQ Analyzer
 
@@ -224,48 +287,9 @@ To replace Analyzer with dataq-store and keep the path history on the same Mongo
 
 ## Development
 
-### Dev stack against production data
-
-`docker-compose.dev.yml` runs a development dataq-store and its own Grafana on this PC. Both read
-production's MongoDB on dart:
-
-- **API:** http://localhost:3311, run from `./src`. Node restarts on every change.
-  It runs with `READ_ONLY=true`, meaning no MQTT ingest and no index or retention changes, and
-  connects as the MongoDB user `dataq-dev`, which has only the `read` role.
-- **Grafana:** http://localhost:3300, with anonymous Admin and only local access.
-  It provisions the repo's `grafana/provisioning/` folder.
-- **Admin:** set `ADMIN_PASSWORD` in `.env.dev` and restart the stack to inspect cameras and
-  retention at http://localhost:3311/admin. Changes are disabled against production data.
-
-```bash
-dev/create-mongo-user.sh   # once: creates read-only user dataq-dev on dart, writes .env.dev (asks for the Mongo admin password)
-./dev.sh up                # build and start
-./dev.sh dashboard         # after editing grafana/*.js|hbs|css: rebuild, Grafana reloads within ~10 s
-./dev.sh logs
-./dev.sh down
-```
-
-### Workflow: dev → GitHub → production
-
-1. Make changes on a branch here and try them in the dev stack.
-2. Merge into `main` and push to GitHub (`pandosme/dataq-store`, private).
-3. On the production host, pull and rebuild:
-
-```bash
-ssh dart /home/fred/docker-services/dataq-store/deploy/update.sh           # deploy origin/main
-ssh dart /home/fred/docker-services/dataq-store/deploy/update.sh --check   # only show what would change
-ssh dart /home/fred/docker-services/dataq-store/deploy/update.sh <commit>  # roll back to <commit>
-```
-
-`deploy/update.sh` rebuilds only what changed:
-- **Backend:** when `src/`, `package*.json`, `Dockerfile` or `docker-compose.yml` change, it runs
-  `docker compose up -d --build` and waits until the health check shows MQTT connected.
-- **Dashboard:** when `grafana/` changes, it builds the dashboard into Grafana's provisioning folder
-  and keeps the old file as `.bak-<stamp>`.
-
-Each deploy is logged in `DEPLOYED`. Site settings (dashboard path, uid and default camera) live in
-the host's git-ignored `deploy.env`; see [deploy/deploy.env.example](deploy/deploy.env.example).
-Never edit tracked files on the production host: `update.sh` refuses to run while it has local edits.
+Build and run the same Compose stack described above. After source or dashboard changes, run
+`docker compose up -d --build --wait` to rebuild the images. Plan and test any database migration
+separately before replacing an existing installation.
 
 ### Tests
 
@@ -273,6 +297,6 @@ Never edit tracked files on the production host: `update.sh` refuses to run whil
 npm install
 npm test               # unit tests
 npm run test:e2e       # Mongo + Mosquitto in Docker, real MQTT -> API round trip
-test/e2e/stack.sh up   # full compose stack incl. Grafana on http://localhost:3301 (anonymous viewer)
+test/e2e/stack.sh up   # isolated compose stack incl. Grafana on http://localhost:3301 (anonymous viewer)
 test/e2e/stack.sh down
 ```

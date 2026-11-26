@@ -11,6 +11,7 @@ function fakeStore() {
   ];
   const paths = [{ serial: 'CAM1' }, { serial: 'CAM2' }];
   const snapshots = [{ serial: 'CAM1' }, { serial: 'CAM2' }];
+  const occupancy = [{ serial: 'CAM1' }, { serial: 'CAM2' }];
   function collection(docs, indexes = []) {
     return {
       async indexes() { return indexes; },
@@ -21,8 +22,12 @@ function fakeStore() {
         } };
       },
       async findOne(query) { return docs.find((doc) => doc.serialNumber === query.serialNumber) || null; },
-      async updateOne(query, update) {
-        const doc = docs.find((d) => d.serialNumber === query.serialNumber);
+      async updateOne(query, update, options = {}) {
+        let doc = docs.find((d) => d.serialNumber === query.serialNumber);
+        if (!doc && options.upsert) {
+          doc = { serialNumber: query.serialNumber, ...update.$setOnInsert };
+          docs.push(doc);
+        }
         if (!doc) throw new Error('unexpected update');
         Object.assign(doc, update.$set);
         for (const key of Object.keys(update.$unset || {})) delete doc[key];
@@ -32,13 +37,20 @@ function fakeStore() {
         for (let i = docs.length - 1; i >= 0; i--) if (docs[i].serial === query.serial) docs.splice(i, 1);
         return { deletedCount: before - docs.length };
       },
+      async deleteOne(query) {
+        const index = docs.findIndex((doc) => doc.serialNumber === query.serialNumber);
+        if (index < 0) return { deletedCount: 0 };
+        docs.splice(index, 1);
+        return { deletedCount: 1 };
+      },
     };
   }
   return {
     cameras: collection(cameras),
     paths: collection(paths, [{ name: 'ttl_createdAt', key: { createdAt: 1 }, expireAfterSeconds: 86400 }]),
     snapshots: collection(snapshots),
-    docs: { cameras, paths, snapshots },
+    occupancy: collection(occupancy),
+    docs: { cameras, paths, snapshots, occupancy },
   };
 }
 
@@ -92,13 +104,65 @@ test('admin is disabled without a password and read-only mode blocks all mutatio
   assert.equal((await disabled.request('/admin')).status, 404);
   const { store, request, login } = await setup(t, { readOnly: true });
   const cookie = await login();
-  for (const action of ['archive', 'restore', 'purge', 'retention']) {
+  for (const action of ['archive', 'restore', 'purge', 'delete', 'retention']) {
     assert.equal((await request(`/admin/api/cameras/CAM1/${action}`, {
       method: 'POST', cookie, body: { confirm: 'PURGE CAM1' },
     })).status, 403);
   }
   assert.equal(store.docs.paths.length, 2);
   assert.equal(store.docs.cameras[0].archivedAt, undefined);
+});
+
+test('confirmed deletion removes a device and its data; new messages can recreate it', async (t) => {
+  const { store, request, login } = await setup(t);
+  const cookie = await login();
+  const act = (serial, body) => request(`/admin/api/cameras/${serial}/delete`, { method: 'POST', cookie, body });
+  assert.equal((await act('CAM1', { confirm: 'wrong' })).status, 400);
+  assert.equal(store.docs.cameras.length, 2);
+  const deleted = await (await act('CAM1', { confirm: 'DELETE CAM1' })).json();
+  assert.deepEqual(deleted.data, { paths: 1, snapshots: 1, occupancy: 1 });
+  assert.deepEqual(store.docs.cameras.map((camera) => camera.serialNumber), ['CAM2']);
+  assert.deepEqual(store.docs.paths, [{ serial: 'CAM2' }]);
+  assert.deepEqual(store.docs.snapshots, [{ serial: 'CAM2' }]);
+  assert.deepEqual(store.docs.occupancy, [{ serial: 'CAM2' }]);
+  const config = { mqtt: { topicPrefix: 'dataq' }, snapshotHistory: true };
+  assert.equal(await handleMessage(store, config, 'dataq/connect/CAM1', Buffer.from('{"connected":true}')), 'stored');
+  assert.equal(store.docs.cameras.find((camera) => camera.serialNumber === 'CAM1').connected, true);
+  assert.equal((await act('CAM2', { confirm: 'DELETE CAM2' })).status, 200);
+  assert.equal((await act('MISSING', { confirm: 'DELETE MISSING' })).status, 404);
+});
+
+test('failed deletion reports an error and keeps the device record for retry', async (t) => {
+  const { store, request, login } = await setup(t);
+  const cookie = await login();
+  store.snapshots.deleteMany = async () => { throw new Error('database unavailable'); };
+  const response = await request('/admin/api/cameras/CAM1/delete', {
+    method: 'POST', cookie, body: { confirm: 'DELETE CAM1' },
+  });
+  assert.equal(response.status, 500);
+  assert.ok(store.docs.cameras.find((camera) => camera.serialNumber === 'CAM1'));
+  assert.equal(store.docs.snapshots.length, 2);
+});
+
+test('delete waits for in-flight ingestion before removing its data', async (t) => {
+  const { store, request, login } = await setup(t);
+  const cookie = await login();
+  let release;
+  let started;
+  const blocked = new Promise((resolve) => { release = resolve; });
+  const entered = new Promise((resolve) => { started = resolve; });
+  store.paths.updateOne = async () => { started(); await blocked; return { upsertedCount: 1 }; };
+  const config = { mqtt: { topicPrefix: 'dataq' }, snapshotHistory: true };
+  const ingest = handleMessage(store, config, 'dataq/path/CAM1', Buffer.from('{"path":[],"timestamp":1,"class":"Car"}'));
+  await entered;
+  const deletion = request('/admin/api/cameras/CAM1/delete', {
+    method: 'POST', cookie, body: { confirm: 'DELETE CAM1' },
+  });
+  release();
+  assert.equal(await ingest, 'stored');
+  assert.equal((await deletion).status, 200);
+  assert.equal(store.docs.cameras.some((camera) => camera.serialNumber === 'CAM1'), false);
+  assert.equal(store.docs.paths.some((path) => path.serial === 'CAM1'), false);
 });
 
 test('archive, restore and confirmed purge affect only the selected camera', async (t) => {
@@ -117,9 +181,10 @@ test('archive, restore and confirmed purge affect only the selected camera', asy
   assert.equal((await act('CAM1', 'purge', { confirm: 'wrong' })).status, 400);
   assert.equal(store.docs.paths.length, 2);
   const purged = await (await act('CAM1', 'purge', { confirm: 'PURGE CAM1' })).json();
-  assert.deepEqual(purged.data, { paths: 1, snapshots: 1 });
+  assert.deepEqual(purged.data, { paths: 1, snapshots: 1, occupancy: 1 });
   assert.deepEqual(store.docs.paths, [{ serial: 'CAM2' }]);
   assert.deepEqual(store.docs.snapshots, [{ serial: 'CAM2' }]);
+  assert.deepEqual(store.docs.occupancy, [{ serial: 'CAM2' }]);
   assert.equal(store.docs.cameras[0].latestImage, undefined);
   assert.equal((await act('CAM1', 'restore')).status, 200);
   assert.equal(store.docs.cameras[0].archivedAt, undefined);

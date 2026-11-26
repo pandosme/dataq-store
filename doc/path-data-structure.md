@@ -34,7 +34,7 @@ Paths with fewer than 3 sampled positions are discarded and not published.
       "x": "Integer, center-of-gravity x in [0,1000]",
       "y": "Integer, center-of-gravity y in [0,1000]",
       "d": "Float, seconds stayed at this position before moving",
-      "t": "Float, epoch seconds when this position was sampled",
+      "t": "Float, epoch seconds when this position was sampled (optional)",
       "lat": "Float, latitude (optional, requires Geospace calibration)",
       "lon": "Float, longitude (optional, requires Geospace calibration)"
     }

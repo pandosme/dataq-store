@@ -4,7 +4,7 @@ import { MongoClient, Binary } from 'mongodb';
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 
-const URL = 'mongodb://127.0.0.1:27117';
+const URL = process.env.MIGRATION_TEST_MONGO_URL || 'mongodb://127.0.0.1:27117';
 const DAY = 86400000;
 const client = new MongoClient(URL);
 await client.connect();
@@ -21,6 +21,7 @@ await analyzer.collection('pathevents').insertMany([
   p('a1', 'CAM1', 1), p('a2', 'cam1', 2), p('a3', 'CAM2', 10),
   p('a1', 'CAM1', 1),                       // duplicate of a1 (same serial/id/timestamp)
   p('old', 'CAM1', 400),                    // older than 365-day retention
+  p('old-event', 'CAM1', 400, { createdAt: new Date() }),
   { class: 'Car', id: 'nopath', serial: 'CAM1', timestamp: now },   // invalid: no path
 ]);
 await analyzer.collection('cameras').insertMany([
@@ -73,7 +74,16 @@ const snaps = await target.collection('snapshots').find().toArray();
 assert.equal(snaps.length, 1, 'only snapshots within retention');
 
 const indexes = (await target.collection('pathevents').indexes()).map((i) => i.name);
-assert.ok(indexes.includes('path_identity') && indexes.includes('ttl_createdAt'));
+assert.ok(indexes.includes('path_identity') && !indexes.includes('ttl_createdAt'));
+
+await target.collection('cameras').updateOne({ serialNumber: 'CAM1' }, { $set: { retentionDays: 0 } });
+await target.collection('cameras').updateOne({ serialNumber: 'CAM2' }, { $set: { snapshotRetentionDays: 0 } });
+run('--from-db', 'm-analyzer');
+run('--from-db', 'm-store-old', '--format', 'store');
+assert.equal(await target.collection('pathevents').countDocuments({ id: { $in: ['old', 'old-event'] } }), 2,
+  'per-camera keep-forever policy applies to migrated paths');
+assert.equal(await target.collection('snapshots').countDocuments({ serial: 'CAM2' }), 2,
+  'per-camera keep-forever policy applies to migrated snapshots');
 
 for (const db of ['m-analyzer', 'm-store-old', 'm-target']) await client.db(db).dropDatabase();
 await client.close();

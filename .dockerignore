@@ -1,10 +1,12 @@
 node_modules
+map-data
 .git
 .env
-grafana
+.env.*
+deploy.env
+greenfield.env
 test
 *.md
-.env.dev
 dev
 deploy
 dev.sh
