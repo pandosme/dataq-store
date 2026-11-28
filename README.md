@@ -268,7 +268,7 @@ deploy/remote.sh <commit>  # roll back to an earlier commit
 
 On the host, `deploy/update.sh` checks out the commit, rebuilds the container only when the
 backend changed (or, with `DATAQ_STORE_IMAGE` in `deploy.env`, pulls `<image>:<commit>`, so run
-`deploy/publish.sh` first), waits for `/api/health`, writes the Flow, Occupancy and Counter dashboards into
+`deploy/publish.sh` first), waits for `/api/health`, writes the Flow, Occupancy, Counter and Speed dashboards into
 `DASH_DIR` (keeping a `.bak-<stamp>` of each changed file) and appends a line to `DEPLOYED`.
 
 `RETENTION_ENABLED=false` in `.env` leaves an existing database exactly as it is: no daily cleanup

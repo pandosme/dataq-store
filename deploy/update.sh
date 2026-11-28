@@ -16,8 +16,8 @@
 #               changed: with DATAQ_STORE_IMAGE in deploy.env, pull <image>:<commit> (published by
 #               deploy/publish.sh) and recreate; without it, docker compose up -d --build. Then wait
 #               until /api/health reports MQTT connected
-#   dashboards  rebuild Flow, Occupancy and Counter into DASH_DIR (Grafana re-reads them within ~10 s);
-#               a changed file is first kept as <file>.bak-<stamp>
+#   dashboards  rebuild Flow, Occupancy, Counter and Speed into DASH_DIR (Grafana re-reads them within ~10 s);
+#               if grafana/ or this script changed; a changed file is first kept as <file>.bak-<stamp>
 # Every deploy is appended to DEPLOYED. Site settings come from deploy.env in the checkout root
 # (git-ignored; see deploy/deploy.env.example). Application settings stay in .env.
 set -euo pipefail
@@ -46,6 +46,7 @@ main() {
   DASH_UID=${DASH_UID:-dataq-scene}
   OCC_UID=${OCC_UID:-dataq-occupancy}
   COUNTER_UID=${COUNTER_UID:-dataq-counter}
+  SPEED_UID=${SPEED_UID:-dataq-speed}
   DS_UID=${DS_UID:-dataq-store}
   HEALTH_URL=${HEALTH_URL:-http://localhost:${PORT:-3310}/api/health}
   compose=(docker compose -p dataq-store --project-directory . -f deploy/compose.external.yml)
@@ -67,7 +68,7 @@ main() {
   changed=$(git diff --name-only "$old" "$new")
   backend=false; dashboards=false
   grep -qE '^(src/|package(-lock)?\.json$|Dockerfile$|\.dockerignore$|deploy/compose\.external\.yml$)' <<<"$changed" && backend=true
-  grep -qE '^grafana/' <<<"$changed" && dashboards=true
+  grep -qE '^(grafana/|deploy/update\.sh$)' <<<"$changed" && dashboards=true
   $force && { backend=true; dashboards=true; }
   if [[ -n "${DATAQ_STORE_IMAGE:-}" ]]; then
     export DATAQ_STORE_IMAGE DATAQ_STORE_TAG; DATAQ_STORE_TAG=$(git rev-parse --short=7 "$new")
@@ -127,6 +128,7 @@ main() {
     build "$DASH_UID.json" "$DASH_UID" ${DASH_CAMERA:+--camera "$DASH_CAMERA"} ${DASH_TITLE:+--title "$DASH_TITLE"}
     build "$OCC_UID.json" "$OCC_UID" --occupancy
     build "$COUNTER_UID.json" "$COUNTER_UID" --counter
+    build "$SPEED_UID.json" "$SPEED_UID" --speed
   fi
 
   echo "$(date -Is) $(git rev-parse --short "$new") ($ref) backend=$backend dashboards=$dashboards" >> DEPLOYED
