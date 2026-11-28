@@ -33,7 +33,7 @@ export async function runRetention(store, defaults, now = new Date()) {
     try {
       await withCameraLock(serial, async () => {
         const camera = await store.cameras.findOne({ serialNumber: serial }, {
-          projection: { retentionDays: 1, snapshotRetentionDays: 1 },
+          projection: { retentionDays: 1, snapshotRetentionDays: 1, 'speedBackfill.status': 1 },
         });
         if (!camera) {
           log.warn('Retention skipped camera removed during cleanup', { serial });
@@ -43,9 +43,10 @@ export async function runRetention(store, defaults, now = new Date()) {
         const snapshotDays = retentionDays(camera.snapshotRetentionDays, defaults.snapshotDays, `Camera ${serial} snapshot retention`);
         let paths = 0;
         let snapshots = 0;
-        if (pathDays) {
+        if (pathDays && camera.speedBackfill?.status !== 'running') {
           const cutoff = now.getTime() - pathDays * DAY_MS;
-          paths = (await store.paths.deleteMany({ serial, timestamp: { $lt: cutoff }, counterPending: { $exists: false } })).deletedCount;
+          paths = (await store.paths.deleteMany({ serial, timestamp: { $lt: cutoff },
+            counterPending: { $exists: false }, speedPending: { $exists: false } })).deletedCount;
         }
         if (snapshotDays) {
           const cutoff = now.getTime() - snapshotDays * DAY_MS;

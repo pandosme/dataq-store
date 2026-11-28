@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { withCameraLock } from './camera-lock.js';
 import { log } from './log.js';
 import { counterAdmin } from './counter-admin.js';
+import { speedSettings } from './speed.js';
 
 const SESSION_MS = 12 * 60 * 60 * 1000;
 const LOGIN_WINDOW_MS = 60 * 1000;
@@ -112,6 +113,7 @@ export function createAdmin(store, config, { HttpError, readJson, send, stats })
     if (req.method === 'GET' && path === '/admin/api/cameras') {
       const cameras = await store.cameras.find({}, { projection: {
         _id: 0, serialNumber: 1, name: 1, archivedAt: 1, retentionDays: 1, snapshotRetentionDays: 1,
+        speedSettings: 1, 'speedBackfill.status': 1, 'speedBackfill.scanned': 1,
       } }).sort({ name: 1, serialNumber: 1 }).toArray();
       send(res, 200, { success: true, data: cameras });
       return true;
@@ -120,7 +122,7 @@ export function createAdmin(store, config, { HttpError, readJson, send, stats })
       return counterAdmin(store, config, { req, res, path, HttpError, readJson, send });
     }
 
-    const match = /^\/admin\/api\/cameras\/([^/]+)\/(archive|restore|purge|delete|retention)$/.exec(path);
+    const match = /^\/admin\/api\/cameras\/([^/]+)\/(archive|restore|purge|delete|retention|speed|speed-backfill)$/.exec(path);
     if (req.method !== 'POST' || !match) throw new HttpError(404, 'Not found');
     if (config.readOnly) throw new HttpError(403, 'Admin changes are disabled in read-only mode');
     let serial;
@@ -143,10 +145,14 @@ export function createAdmin(store, config, { HttpError, readJson, send, stats })
       throw new HttpError(400, 'Retention values must be non-negative integer days or null for global');
     }
     const result = await withCameraLock(serial, async () => {
-      const camera = await store.cameras.findOne({ serialNumber: serial }, { projection: { archivedAt: 1 } });
+      const camera = await store.cameras.findOne({ serialNumber: serial }, { projection: {
+        archivedAt: 1, ...((action === 'speed' || action === 'speed-backfill') && { speedSettings: 1, speedBackfill: 1 }),
+      } });
       if (!camera) throw new HttpError(404, 'Camera not found');
       if (action === 'archive') {
-        if (!camera.archivedAt) await store.cameras.updateOne({ serialNumber: serial }, { $set: { archivedAt: new Date() } });
+        if (!camera.archivedAt) await store.cameras.updateOne({ serialNumber: serial }, {
+          $set: { archivedAt: new Date() }, $unset: { speedBackfill: '' },
+        });
         return {};
       }
       if (action === 'restore') {
@@ -166,6 +172,27 @@ export function createAdmin(store, config, { HttpError, readJson, send, stats })
         });
         return { retentionDays: body.retentionDays, snapshotRetentionDays: body.snapshotRetentionDays };
       }
+      if (action === 'speed') {
+        if (camera.archivedAt) throw new HttpError(409, 'Restore the device before monitoring speed');
+        const settings = speedSettings(body);
+        if (body?.limitKph !== null && !settings) {
+          throw new HttpError(400, 'Set a positive speed limit in km/h, a source unit (km/h or m/s), and a valid IANA time zone');
+        }
+        await store.cameras.updateOne({ serialNumber: serial }, settings
+          ? { $set: { speedSettings: settings } }
+          : { $unset: { speedSettings: '', speedBackfill: '' } });
+        return { speedSettings: settings };
+      }
+      if (action === 'speed-backfill') {
+        if (camera.archivedAt || !speedSettings(camera.speedSettings)) {
+          throw new HttpError(409, 'Add the device to speed monitoring before backfilling');
+        }
+        if (camera.speedBackfill?.status === 'running') throw new HttpError(409, 'Speed backfill is already running');
+        const [last] = await store.paths.find({ serial }, { projection: { _id: 1 } }).sort({ _id: -1 }).limit(1).toArray();
+        const job = last ? { status: 'running', scanned: 0, end: last._id } : { status: 'complete', scanned: 0 };
+        await store.cameras.updateOne({ serialNumber: serial }, { $set: { speedBackfill: job } });
+        return { status: job.status, scanned: job.scanned };
+      }
       if (action === 'delete') {
         try {
           const paths = await store.paths.deleteMany({ serial });
@@ -173,6 +200,7 @@ export function createAdmin(store, config, { HttpError, readJson, send, stats })
           const occupancy = await store.occupancy.deleteMany({ serial });
           await store.counterEvents?.deleteMany({ serial });
           await store.counters?.deleteMany({ serial });
+          await store.speedReadings?.deleteMany({ serial });
           const deleted = await store.cameras.deleteOne({ serialNumber: serial });
           if (deleted.deletedCount !== 1) throw new HttpError(409, 'Camera no longer exists; data may have been deleted');
           return { paths: paths.deletedCount, snapshots: snapshots.deletedCount, occupancy: occupancy.deletedCount };
@@ -188,8 +216,9 @@ export function createAdmin(store, config, { HttpError, readJson, send, stats })
         const occupancy = await store.occupancy.deleteMany({ serial });
         await store.counterEvents?.deleteMany({ serial });
         await store.counters?.updateMany({ serial }, { $unset: { job: '' } });
+        await store.speedReadings?.deleteMany({ serial });
         await store.cameras.updateOne({ serialNumber: serial }, { $unset: {
-          latestImage: '', latestSnapshot: '', latestSnapshotTimestamp: '',
+          latestImage: '', latestSnapshot: '', latestSnapshotTimestamp: '', speedBackfill: '',
         } });
         return { paths: paths.deletedCount, snapshots: snapshots.deletedCount, occupancy: occupancy.deletedCount };
       } catch (err) {

@@ -104,7 +104,7 @@ test('admin is disabled without a password and read-only mode blocks all mutatio
   assert.equal((await disabled.request('/admin')).status, 404);
   const { store, request, login } = await setup(t, { readOnly: true });
   const cookie = await login();
-  for (const action of ['archive', 'restore', 'purge', 'delete', 'retention']) {
+  for (const action of ['archive', 'restore', 'purge', 'delete', 'retention', 'speed', 'speed-backfill']) {
     assert.equal((await request(`/admin/api/cameras/CAM1/${action}`, {
       method: 'POST', cookie, body: { confirm: 'PURGE CAM1' },
     })).status, 403);

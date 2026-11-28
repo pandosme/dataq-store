@@ -15,6 +15,7 @@ export async function connectDb(config) {
     occupancy: db.collection('occupancy'),
     counters: db.collection('counters'),
     counterEvents: db.collection('counter_events'),
+    speedReadings: db.collection('speed_readings'),
   };
   try {
     if (config.readOnly) log.warn('READ_ONLY: no ingest, indexes and retention left as they are', {});
@@ -27,12 +28,13 @@ export async function connectDb(config) {
   return { client, db, ...collections };
 }
 
-async function ensureIndexes(db, { paths, snapshots, occupancy, cameras, counters, counterEvents }, retention) {
+async function ensureIndexes(db, { paths, snapshots, occupancy, cameras, counters, counterEvents, speedReadings }, retention) {
   // Same query patterns as the Grafana dashboard: per camera, per label, by time.
   await paths.createIndex({ serial: 1, timestamp: -1 });
   await paths.createIndex({ serial: 1, class: 1, timestamp: -1 });
   await paths.createIndex({ serial: 1, _id: 1 });
   await paths.createIndex({ counterPending: 1 }, { sparse: true });
+  await paths.createIndex({ speedPending: 1 }, { sparse: true });
   // Makes ingest idempotent: a QoS 1 redelivery of the same path is not stored twice.
   // Only paths with a DataQ tracking id are covered: DataQ Analyzer's history has
   // none, and there (serial, timestamp) is not unique (see identity.js).
@@ -61,6 +63,7 @@ async function ensureIndexes(db, { paths, snapshots, occupancy, cameras, counter
   await counters.createIndex({ 'job.status': 1 });
   await counterEvents.createIndex({ counter: 1, version: 1, time: 1 });
   await counterEvents.createIndex({ serial: 1 });
+  await speedReadings.createIndex({ serial: 1, timestamp: 1 });
   await cameras.createIndex({ serialNumber: 1 }, { unique: true });
 
   // Existing TTL indexes only have to go when this instance runs retention cleanup.

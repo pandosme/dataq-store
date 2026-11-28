@@ -22,7 +22,7 @@ Paths with fewer than 3 sampled positions are discarded and not published.
   "by": "Integer, birth y in [0,1000] view space",
   "timestamp": "Float, epoch milliseconds at birth",
   "dwell": "Float, max seconds at any single sample point",
-  "maxSpeed": "Float, highest speed detected during the object's lifetime",
+  "maxSpeed": "Float, highest speed detected during the object's lifetime; configure its source unit per radar in Max Speed",
   "maxIdle": "Float, longest idle period (seconds) during the object's lifetime",
   "id": "String, unique tracking ID per object",
   "face": "Boolean, whether human face is visible (optional, humans only)",

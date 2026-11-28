@@ -101,7 +101,7 @@ td:first-child { color: #1b3148; font-weight: 650; }
 .login-card { width: min(100%, 430px); padding: 32px; }
 .login-card .muted { margin: 10px 0 26px; }
 label { display: block; color: #34495e; font-weight: 650; font-size: 13px; }
-input { display: block; width: 100%; margin-top: 7px; padding: 10px 12px; border: 1px solid #cbd7e0; border-radius: 7px; color: #17283c; background: #fff; font: inherit; }
+input, #dialog-fields select { display: block; width: 100%; margin-top: 7px; padding: 10px 12px; border: 1px solid #cbd7e0; border-radius: 7px; color: #17283c; background: #fff; font: inherit; }
 .login-button { width: 100%; margin-top: 18px; }
 .login-note { margin-top: 22px; color: #76899b; font-size: 12px; text-align: center; }
 dialog { width: min(32rem, calc(100% - 32px)); max-width: none; border: 0; border-radius: 12px; padding: 26px; color: #17283c; box-shadow: 0 18px 60px rgb(12 30 48 / 25%); }

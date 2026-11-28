@@ -141,3 +141,12 @@ assigned to the weekday it starts. Unobserved intervals are not shown as confirm
 the store cannot infer full recording coverage from object paths alone.
 
 Regenerate the dashboard with `python3 grafana/build-dashboard.py --counter`.
+
+## Speed dashboard
+
+**Speed** (`dataq-speed`) uses Grafana's built-in bar chart and table panels with the Infinity
+datasource. Enroll discovered radars in dataq-store's **Max Speed** admin tab. Select the radar
+and date range to view its 1–140 km/h distribution, ranked speeding hours, and counts by weekday.
+Readings survive path retention, and the current radar settings apply to the entire selected range.
+
+Regenerate the dashboard with `python3 grafana/build-dashboard.py --speed`.

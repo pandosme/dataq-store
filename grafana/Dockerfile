@@ -2,7 +2,7 @@ FROM python:3.12-alpine AS dashboards
 WORKDIR /build
 COPY grafana ./grafana
 RUN python3 grafana/build-dashboard.py && python3 grafana/build-dashboard.py --occupancy \
-    && python3 grafana/build-dashboard.py --counter
+    && python3 grafana/build-dashboard.py --counter && python3 grafana/build-dashboard.py --speed
 
 FROM grafana/grafana:13.0.2
 USER root

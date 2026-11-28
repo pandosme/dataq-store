@@ -11,6 +11,7 @@ ready-made Grafana dashboard, **DataQ Flow**, with these panels:
 
 The **Occupancy** dashboard graphs periodic occupancy averages by device, area, label and count mode.
 The **Counter** dashboard shows directional counts between named areas in a camera scene.
+The **Speed** dashboard shows maximum-speed distribution and speeding patterns for monitored devices.
 
 It is a lightweight alternative to DataQ Analyzer when Grafana is your front end. DataQ Flow uses
 API endpoints shared with DataQ Analyzer (see [API.md](API.md)). Occupancy uses dataq-store's
@@ -41,6 +42,7 @@ dataq-store has an API.
 | `pathevents` | One document per DataQ path, stored exactly as published, plus `serial` and `createdAt` | Daily cleanup by path `timestamp`; per-camera or `PATH_RETENTION_DAYS` (default 365) |
 | `snapshots` | Snapshot history: `{serial, timestamp, image: <binary JPEG>, rotation, aspectRatio, name, location}`; name and location are included when supplied | Daily cleanup by `timestamp`; per-camera or `SNAPSHOT_RETENTION_DAYS` (default 90) |
 | `occupancy` | Periodic samples, including original numeric `timestamp`, `periodic`, area, count mode, location and label values | Kept until the device is purged or deleted; no automatic occupancy retention |
+| `speed_readings` | One maximum speed and path start timestamp per eligible vehicle track on monitored devices | Kept until the device is purged or deleted; independent of path retention |
 | `cameras` | One document per camera: metadata from `connect`, `lastSeen`, `latestImage` | kept |
 
 Design choices:
@@ -344,6 +346,24 @@ next daily run is still scheduled.
 
 The admin interface uses password sessions, not multi-user accounts. Use it only on a trusted network
 or through an HTTPS reverse proxy; set `ADMIN_COOKIE_SECURE=true` when using HTTPS.
+
+## Speed monitoring
+
+In **`/admin` → Max Speed**, select a discovered device and click **Add device**. Set the
+posted limit in km/h, the unit of the radar's raw `maxSpeed` field (m/s or km/h), and the site's
+IANA time zone (for example `Europe/Stockholm`). Open **Speed** in Grafana and select the radar
+and date range.
+
+New readings survive path retention. Use **Backfill** to collect readings from existing paths
+that are still in storage; use **Refresh** to check progress. Re-running backfill does not add
+duplicate readings. Removing a device from monitoring stops collection without deleting its
+readings. A device purge or deletion removes its speed history.
+
+The histogram shows 1–140 km/h in whole-number bins (each bin includes speeds up to, but not
+including, the next whole km/h). All readings strictly above the current limit count in the
+24-hour and seven-weekday tables, even if they fall outside the histogram. Changing the limit
+reclassifies past readings. Hour and weekday use the local path start time because the time of
+peak speed is not recorded.
 
 ## Running next to DataQ Analyzer
 

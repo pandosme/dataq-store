@@ -48,6 +48,8 @@
           aria-controls="devices-panel" tabindex="0">Devices</button>
         <button id="counters-tab" class="tab" type="button" role="tab" aria-selected="false"
           aria-controls="counters-panel" tabindex="-1">Counters</button>
+        <button id="speed-tab" class="tab" type="button" role="tab" aria-selected="false"
+          aria-controls="speed-panel" tabindex="-1">Max Speed</button>
       </div>
 
       <section id="devices-panel" role="tabpanel" aria-labelledby="devices-tab" tabindex="0">
@@ -100,6 +102,29 @@
             <h4>TTL indexes</h4>
             <ul id="indexes"></ul>
           </div>
+        </section>
+      </section>
+
+      <section id="speed-panel" role="tabpanel" aria-labelledby="speed-tab" tabindex="0" hidden>
+        <div class="section-heading">
+          <div>
+            <h2>Max Speed</h2>
+            <p class="muted">Add discovered devices to speed monitoring and set a posted limit for each one.</p>
+          </div>
+          <button id="speed-refresh" class="button button-secondary" type="button">Refresh</button>
+        </div>
+        <form id="speed-add-form" class="counter-toolbar">
+          <label>Discovered device <select id="speed-device" required></select></label>
+          <button id="speed-add" class="button button-primary" type="submit">Add device</button>
+        </form>
+        <section class="card" aria-label="Radar speed settings">
+          <div class="table-wrap" role="region" aria-label="Radar speed settings table" tabindex="0">
+            <table>
+              <thead><tr><th scope="col">Device</th><th scope="col">Serial</th><th scope="col">Limit</th><th scope="col">Source unit</th><th scope="col">Time zone</th><th scope="col">Backfill</th><th scope="col">Actions</th></tr></thead>
+              <tbody id="speed-cameras"></tbody>
+            </table>
+          </div>
+          <p class="card-note">New speed readings are kept even after path cleanup. Use Backfill to add historical readings from retained paths. Changing the limit reclassifies recorded speeds. Removing a device from monitoring stops collection without deleting its readings.</p>
         </section>
       </section>
 

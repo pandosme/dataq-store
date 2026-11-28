@@ -20,8 +20,9 @@ ap.add_argument("--out", default=str(here / "provisioning" / "dashboards" / "dat
                 help="output file")
 ap.add_argument("--occupancy", action="store_true", help="build the Occupancy dashboard instead")
 ap.add_argument("--counter", action="store_true", help="build the Counter dashboard instead")
+ap.add_argument("--speed", action="store_true", help="build the Speed dashboard instead")
 args = ap.parse_args()
-if args.occupancy and args.counter:
+if sum((args.occupancy, args.counter, args.speed)) > 1:
     ap.error("choose one dashboard")
 DS = {"type": "yesoreyeram-infinity-datasource", "uid": args.ds_uid}
 
@@ -337,6 +338,52 @@ if args.counter:
     ]
     if args.out == str(here / "provisioning" / "dashboards" / "dataq-scene.json"):
         args.out = str(here / "provisioning" / "dashboards" / "dataq-counter.json")
+
+if args.speed:
+    dashboard.update(uid="dataq-speed" if args.uid == "dataq-scene" else args.uid,
+                     title="Speed" if args.title == "DataQ Flow" else args.title)
+    dashboard["templating"]["list"] = [{
+        "name": "radar", "label": "Radar", "type": "query", "datasource": DS,
+        "refresh": 1, "sort": 1,
+        "query": {"queryType": "infinity", "refId": "variable",
+                  "infinityQuery": infinity("variable", "/api/speed/devices", "data", [
+                      {"selector": "text", "text": "__text", "type": "string"},
+                      {"selector": "value", "text": "__value", "type": "string"},
+                  ])},
+    }]
+
+    def speed_panel(pid, view, title, label, count, description, x, y, w, h):
+        table = view != "distribution"
+        return {
+            "id": pid, "title": title, "description": description,
+            "type": "table" if table else "barchart",
+            "gridPos": {"x": x, "y": y, "w": w, "h": h}, "datasource": DS,
+            "targets": [infinity("A", f"/api/speed/{view}?serial=${{radar:percentencode}}&from=${{__from}}&to=${{__to}}", "data", [
+                {"selector": "category", "text": label, "type": "string"},
+                {"selector": "count", "text": count, "type": "number"},
+            ])],
+            "fieldConfig": {"defaults": {"decimals": 0, "min": 0}, "overrides": []},
+            "options": {"showHeader": True} if table else {
+                "xField": label, "orientation": "vertical", "showValue": "never",
+                "xTickLabelSpacing": 100 if view == "distribution" else 0,
+                "legend": {"showLegend": False},
+            },
+        }
+
+    dashboard["panels"] = [
+        speed_panel(1, "distribution", "Maximum speed distribution", "Speed (km/h)", "Vehicles",
+                    "One count per vehicle path in recorded history. Each bar starts at the displayed whole km/h; "
+                    "only speeds from 1 to below 141 km/h appear here. Set up the radar in /admin → Max Speed.",
+                    0, 0, 24, 13),
+        speed_panel(2, "hours", "Speeding by hour (ranked)", "Local hour", "Speeding vehicles",
+                    "Counts vehicles strictly over the current radar limit, by path start time in the radar's time zone.",
+                    0, 13, 9, 14),
+        speed_panel(3, "weekdays", "Speeding by weekday", "Local weekday", "Speeding vehicles",
+                    "Counts vehicles strictly over the current radar limit, by path start weekday in the radar's time zone.",
+                    9, 13, 15, 14),
+    ]
+    if args.out == str(here / "provisioning" / "dashboards" / "dataq-scene.json"):
+        args.out = str(here / "provisioning" / "dashboards" / "dataq-speed.json")
 
 out = pathlib.Path(args.out)
 out.parent.mkdir(parents=True, exist_ok=True)

@@ -4,6 +4,7 @@ import { Binary } from 'mongodb';
 import { log } from './log.js';
 import { pathUpsert } from './identity.js';
 import { withCameraLock } from './camera-lock.js';
+import { speedReading } from './speed.js';
 
 // Occupancy adds one area segment to the usual <prefix>/<kind>/<SERIAL> layout.
 export function parseTopic(topic, prefix) {
@@ -30,7 +31,7 @@ function toDate(value) {
 }
 
 // A DataQ path message: stored as-is (original field names), plus serial and createdAt.
-export async function handlePath(store, serial, message) {
+export async function handlePath(store, serial, message, speedSettings) {
   if (!message || !Array.isArray(message.path)) {
     log.debug('Not a path message, skipped', { serial });
     return 'skipped';
@@ -38,6 +39,8 @@ export async function handlePath(store, serial, message) {
   const doc = { ...message, serial: String(message.serial || serial).toUpperCase(), createdAt: new Date() };
   delete doc._id;
   delete doc.counterPending;
+  delete doc.speedPending;
+  if (store.speedReadings && speedSettings && speedReading(doc)) doc.speedPending = true;
   if (store.counters) {
     const counters = await store.counters.find({ serial: doc.serial }, { projection: { versions: { $slice: -1 } } }).toArray();
     const pending = counters.filter((counter) => counter.versions[0].labels.includes(doc.class))
@@ -140,10 +143,12 @@ export async function handleMessage(store, config, topic, payload) {
   if (parsed.kind === 'occupancy' && message?.periodic == null) return 'ignored';
   const serial = parsed.kind === 'path' ? String(message?.serial || parsed.serial).toUpperCase() : parsed.serial;
   return withCameraLock(serial, async () => {
-    const camera = await store.cameras.findOne({ serialNumber: serial }, { projection: { archivedAt: 1 } });
+    const camera = await store.cameras.findOne({ serialNumber: serial }, {
+      projection: { archivedAt: 1, ...(parsed.kind === 'path' && { speedSettings: 1 }) },
+    });
     if (camera?.archivedAt) return 'skipped';
     switch (parsed.kind) {
-      case 'path': return handlePath(store, serial, message);
+      case 'path': return handlePath(store, serial, message, camera?.speedSettings);
       case 'image': return handleImage(store, serial, message, { history: config.snapshotHistory });
       case 'connect': return handleConnect(store, serial, message);
       case 'occupancy': return handleOccupancy(store, serial, parsed.area, message, payload);

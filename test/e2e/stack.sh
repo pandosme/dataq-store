@@ -23,7 +23,7 @@ DATAQ_STORE_TOKEN=$TOKEN
 ENVEOF
 compose up -d --build --wait
 TOKEN=$TOKEN API=http://127.0.0.1:3312 node test/e2e/e2e.mjs
-for uid in dataq-scene dataq-occupancy dataq-counter; do
+for uid in dataq-scene dataq-occupancy dataq-counter dataq-speed; do
   curl --retry 30 --retry-delay 1 --retry-all-errors -fsS -o /dev/null "http://127.0.0.1:3301/api/dashboards/uid/$uid"
 done
 echo "Grafana: http://localhost:3301/d/dataq-scene (anonymous viewer)"

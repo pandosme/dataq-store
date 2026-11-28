@@ -1,0 +1,237 @@
+{
+  "uid": "dataq-speed",
+  "title": "Speed",
+  "tags": [
+    "dataq"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 41,
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "refresh": "",
+  "templating": {
+    "list": [
+      {
+        "name": "radar",
+        "label": "Radar",
+        "type": "query",
+        "datasource": {
+          "type": "yesoreyeram-infinity-datasource",
+          "uid": "dataq-store"
+        },
+        "refresh": 1,
+        "sort": 1,
+        "query": {
+          "queryType": "infinity",
+          "refId": "variable",
+          "infinityQuery": {
+            "refId": "variable",
+            "datasource": {
+              "type": "yesoreyeram-infinity-datasource",
+              "uid": "dataq-store"
+            },
+            "type": "json",
+            "source": "url",
+            "parser": "backend",
+            "format": "table",
+            "url": "/api/speed/devices",
+            "root_selector": "data",
+            "columns": [
+              {
+                "selector": "text",
+                "text": "__text",
+                "type": "string"
+              },
+              {
+                "selector": "value",
+                "text": "__value",
+                "type": "string"
+              }
+            ],
+            "url_options": {
+              "method": "GET"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Maximum speed distribution",
+      "description": "One count per vehicle path in recorded history. Each bar starts at the displayed whole km/h; only speeds from 1 to below 141 km/h appear here. Set up the radar in /admin \u2192 Max Speed.",
+      "type": "barchart",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 13
+      },
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "dataq-store"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "dataq-store"
+          },
+          "type": "json",
+          "source": "url",
+          "parser": "backend",
+          "format": "table",
+          "url": "/api/speed/distribution?serial=${radar:percentencode}&from=${__from}&to=${__to}",
+          "root_selector": "data",
+          "columns": [
+            {
+              "selector": "category",
+              "text": "Speed (km/h)",
+              "type": "string"
+            },
+            {
+              "selector": "count",
+              "text": "Vehicles",
+              "type": "number"
+            }
+          ],
+          "url_options": {
+            "method": "GET"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "xField": "Speed (km/h)",
+        "orientation": "vertical",
+        "showValue": "never",
+        "xTickLabelSpacing": 100,
+        "legend": {
+          "showLegend": false
+        }
+      }
+    },
+    {
+      "id": 2,
+      "title": "Speeding by hour (ranked)",
+      "description": "Counts vehicles strictly over the current radar limit, by path start time in the radar's time zone.",
+      "type": "table",
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 9,
+        "h": 14
+      },
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "dataq-store"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "dataq-store"
+          },
+          "type": "json",
+          "source": "url",
+          "parser": "backend",
+          "format": "table",
+          "url": "/api/speed/hours?serial=${radar:percentencode}&from=${__from}&to=${__to}",
+          "root_selector": "data",
+          "columns": [
+            {
+              "selector": "category",
+              "text": "Local hour",
+              "type": "string"
+            },
+            {
+              "selector": "count",
+              "text": "Speeding vehicles",
+              "type": "number"
+            }
+          ],
+          "url_options": {
+            "method": "GET"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
+      "id": 3,
+      "title": "Speeding by weekday",
+      "description": "Counts vehicles strictly over the current radar limit, by path start weekday in the radar's time zone.",
+      "type": "table",
+      "gridPos": {
+        "x": 9,
+        "y": 13,
+        "w": 15,
+        "h": 14
+      },
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "dataq-store"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "dataq-store"
+          },
+          "type": "json",
+          "source": "url",
+          "parser": "backend",
+          "format": "table",
+          "url": "/api/speed/weekdays?serial=${radar:percentencode}&from=${__from}&to=${__to}",
+          "root_selector": "data",
+          "columns": [
+            {
+              "selector": "category",
+              "text": "Local weekday",
+              "type": "string"
+            },
+            {
+              "selector": "count",
+              "text": "Speeding vehicles",
+              "type": "number"
+            }
+          ],
+          "url_options": {
+            "method": "GET"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      }
+    }
+  ]
+}

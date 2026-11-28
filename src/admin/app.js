@@ -60,12 +60,12 @@ function ask(title, description, fields = []) {
   $('#dialog-description').textContent = description;
   const container = $('#dialog-fields');
   container.replaceChildren();
-  const inputs = fields.map(({ label, value }) => {
+  const inputs = fields.map(({ label, value, options }) => {
     const wrapper = document.createElement('label');
     wrapper.textContent = label;
-    const input = document.createElement('input');
-    input.type = 'text';
-    input.value = value || '';
+    const input = document.createElement(options ? 'select' : 'input');
+    if (options) for (const [key, text] of options) input.add(new Option(text, key));
+    input.value = value ?? '';
     wrapper.append(input);
     container.append(wrapper);
     return input;
@@ -79,14 +79,32 @@ function ask(title, description, fields = []) {
 
 async function action(camera, name) {
   const serial = camera.serialNumber;
-  if (name === 'delete') {
-    const values = await ask(`Delete ${serial}`, 'This permanently deletes the device, its paths, snapshots, occupancy data and counters, including shared Analyzer data. New MQTT messages can add the device again. Other applications may continue writing.', [
+  if (name === 'speed') {
+    const settings = camera.speedSettings;
+    const values = await ask(`Max Speed for ${serial}`, 'Confirm the raw maxSpeed unit from this radar.', [
+      { label: 'Posted limit (km/h)', value: settings?.limitKph },
+      { label: 'Source speed unit', value: settings?.unit, options: [['', 'Select unit'], ['m/s', 'Meters per second (m/s)'], ['km/h', 'Kilometers per hour (km/h)']] },
+      { label: 'Local IANA time zone (e.g. Europe/Stockholm)', value: settings?.timeZone ?? 'UTC' },
+    ]);
+    if (!values) return;
+    const [limit, unit, timeZone] = values;
+    const limitKph = Number(limit);
+    if (!Number.isFinite(limitKph) || limitKph <= 0) throw new Error('Enter a positive speed limit in km/h.');
+    await request(`/cameras/${encodeURIComponent(serial)}/speed`, { limitKph, unit, timeZone: timeZone.trim() });
+  } else if (name === 'speed-backfill') {
+    if (!await ask(`Backfill ${serial}`, 'Collect speed readings from paths still in storage. Readings already collected will not be counted again.')) return;
+    await request(`/cameras/${encodeURIComponent(serial)}/speed-backfill`, {});
+  } else if (name === 'speed-remove') {
+    if (!await ask(`Stop monitoring ${serial}`, 'New paths will not contribute to speed statistics. Existing readings are kept and will be shown if you add this device again.')) return;
+    await request(`/cameras/${encodeURIComponent(serial)}/speed`, { limitKph: null });
+  } else if (name === 'delete') {
+    const values = await ask(`Delete ${serial}`, 'This permanently deletes the device, its paths, snapshots, occupancy data, counters and speed readings, including shared Analyzer data. New MQTT messages can add the device again. Other applications may continue writing.', [
       { label: `Type DELETE ${serial} to confirm` },
     ]);
     if (!values) return;
     await request(`/cameras/${encodeURIComponent(serial)}/delete`, { confirm: values[0] });
   } else if (name === 'purge') {
-    const values = await ask(`Purge ${serial}`, 'This permanently deletes paths, snapshots, occupancy data and counter results, including shared Analyzer data. Counter rules are kept. Other applications may continue writing.', [
+    const values = await ask(`Purge ${serial}`, 'This permanently deletes paths, snapshots, occupancy data, counter results and speed readings, including shared Analyzer data. Counter rules are kept. Other applications may continue writing.', [
       { label: `Type PURGE ${serial} to confirm` },
     ]);
     if (!values) return;
@@ -116,7 +134,8 @@ async function action(camera, name) {
 function actionButton(cell, camera, name, disabled) {
   const button = document.createElement('button');
   button.type = 'button';
-  button.textContent = name[0].toUpperCase() + name.slice(1);
+  const speedLabels = { speed: 'Edit max speed', 'speed-backfill': 'Backfill', 'speed-remove': 'Remove' };
+  button.textContent = speedLabels[name] ?? name[0].toUpperCase() + name.slice(1);
   button.className = `action-button${name === 'delete' || name === 'purge' ? ' danger' : ''}`;
   button.setAttribute('aria-label', `${button.textContent} ${camera.serialNumber}`);
   button.disabled = disabled;
@@ -157,6 +176,13 @@ async function refresh() {
   }
   const table = $('#cameras');
   table.replaceChildren();
+  const speedTable = $('#speed-cameras');
+  speedTable.replaceChildren();
+  const available = cameras.filter((camera) => !camera.archivedAt && !camera.speedSettings);
+  const monitored = cameras.filter((camera) => !camera.archivedAt && camera.speedSettings);
+  $('#speed-device').replaceChildren(new Option(available.length ? 'Select device' : 'No devices available', ''),
+    ...available.map((camera) => new Option(`${camera.name || camera.serialNumber} (${camera.serialNumber})`, camera.serialNumber)));
+  $('#speed-device').disabled = $('#speed-add').disabled = status.readOnly || !available.length;
   const archived = cameras.filter((camera) => camera.archivedAt).length;
   $('#total-count').textContent = String(cameras.length);
   $('#active-count').textContent = String(cameras.length - archived);
@@ -164,6 +190,11 @@ async function refresh() {
   if (!cameras.length) {
     const cell = textCell(table.insertRow(), 'No devices found.');
     cell.colSpan = 6;
+    cell.className = 'table-empty';
+  }
+  if (!monitored.length) {
+    const cell = textCell(speedTable.insertRow(), 'No devices are monitored for speed.');
+    cell.colSpan = 7;
     cell.className = 'table-empty';
   }
   for (const camera of cameras) {
@@ -183,7 +214,33 @@ async function refresh() {
     if (camera.archivedAt) actionButton(actions, camera, 'purge', status.readOnly);
     actionButton(actions, camera, 'delete', status.readOnly);
   }
+  for (const camera of monitored) {
+    const row = speedTable.insertRow();
+    const { speedSettings: settings, speedBackfill: job } = camera;
+    textCell(row, camera.name || camera.serialNumber);
+    textCell(row, camera.serialNumber).className = 'serial';
+    textCell(row, `${settings.limitKph} km/h`);
+    textCell(row, settings.unit);
+    textCell(row, settings.timeZone);
+    textCell(row, job ? `${job.status}: ${job.scanned} paths checked` : 'Not started');
+    const actions = row.insertCell();
+    actions.className = 'actions';
+    actionButton(actions, camera, 'speed', status.readOnly);
+    actionButton(actions, camera, 'speed-backfill', status.readOnly || job?.status === 'running');
+    actionButton(actions, camera, 'speed-remove', status.readOnly);
+  }
 }
+
+$('#speed-add-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  message.textContent = '';
+  try { await action({ serialNumber: $('#speed-device').value }, 'speed'); } catch (err) { message.textContent = err.message; }
+});
+
+$('#speed-refresh').addEventListener('click', async () => {
+  message.textContent = '';
+  try { await refresh(); } catch (err) { message.textContent = err.message; }
+});
 
 $('#login-form').addEventListener('submit', async (event) => {
   event.preventDefault();

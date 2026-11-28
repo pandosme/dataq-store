@@ -5,6 +5,7 @@ import { assertSafe, assertPipeline, GuardError } from './guard.js';
 import { log } from './log.js';
 import { createAdmin } from './admin.js';
 import { counterOptions, queryCounter } from './counter-query.js';
+import { querySpeed, speedSettings } from './speed.js';
 
 // Read-only REST API. Endpoints and response shapes match the DataQ Analyzer
 // API that the Grafana dashboard uses, so the same dashboard works against both.
@@ -108,9 +109,9 @@ function snapshotJson(s) {
 // Hide internal fields. Mongo can't mix inclusion and exclusion (except _id),
 // so with an inclusion projection only _id is excluded. updatedAt/__v come from Analyzer.
 function projectionOf(requested = {}) {
-  const { counterPending: _internal, ...fields } = requested;
+  const { counterPending: _counterPending, speedPending: _speedPending, ...fields } = requested;
   const inclusive = Object.entries(fields).some(([k, v]) => k !== '_id' && (v === 1 || v === true));
-  return inclusive ? { ...fields, _id: 0 } : { _id: 0, createdAt: 0, updatedAt: 0, __v: 0, ...fields, counterPending: 0 };
+  return inclusive ? { ...fields, _id: 0 } : { _id: 0, createdAt: 0, updatedAt: 0, __v: 0, ...fields, counterPending: 0, speedPending: 0 };
 }
 
 function epochMs(value, name) {
@@ -142,6 +143,35 @@ export function createApi(store, config, stats) {
       success: true, ...(stats.readOnly ? { readOnly: true } : {}), mqttConnected: stats.mqttConnected, messages: stats.messages,
       lastStoredAt: stats.lastStoredAt, startedAt: stats.startedAt,
     })],
+    ['GET', /^\/api\/speed\/devices$/, true, async () => {
+      const devices = await store.cameras.find({ ...ACTIVE, speedSettings: { $exists: true } }, {
+        projection: { _id: 0, serialNumber: 1, name: 1, speedSettings: 1 }, maxTimeMS: maxTimeMs,
+      }).sort({ name: 1, serialNumber: 1 }).toArray();
+      const data = devices.filter((c) => speedSettings(c.speedSettings)).map((c) => ({
+        text: `${c.name || c.serialNumber} (${c.speedSettings.limitKph} km/h, ${c.speedSettings.timeZone})`,
+        value: c.serialNumber,
+      }));
+      return { success: true, data };
+    }],
+    ['GET', /^\/api\/speed\/(distribution|hours|weekdays)$/, true, async (req, [view]) => {
+      const params = new URL(req.url, 'http://localhost').searchParams;
+      const serial = params.get('serial');
+      const epoch = (value) => /^\d+$/.test(value ?? '') ? Number(value) : NaN;
+      const from = epoch(params.get('from'));
+      const to = epoch(params.get('to'));
+      if (!(from < to && to <= 8640000000000000)) {
+        throw new HttpError(400, 'from and to must be a valid increasing epoch-millisecond range');
+      }
+      if (!serial || serial.length > 128 || /[\x00-\x1f/]/.test(serial)) {
+        throw new HttpError(400, 'Select a configured radar in /admin → Max Speed');
+      }
+      const camera = await store.cameras.findOne({ serialNumber: serial, ...ACTIVE }, {
+        projection: { speedSettings: 1 }, maxTimeMS: maxTimeMs,
+      });
+      const settings = speedSettings(camera?.speedSettings);
+      if (!settings) throw new HttpError(404, 'Active radar with Max Speed settings not found');
+      return { success: true, data: await querySpeed(store.speedReadings, { serial, from, to, settings, view, maxTimeMS: maxTimeMs }) };
+    }],
     ['GET', /^\/api\/counters\/options\/(devices|counters|versions|labels|transitions)$/, true, async (req, [kind]) => ({
       success: true, data: await counterOptions(store, kind, new URL(req.url, 'http://localhost').searchParams, maxResults),
     })],
