@@ -130,8 +130,8 @@ under older rule versions. Re-running it does not duplicate counts within a vers
 counts but keeps definitions, and device deletion removes both.
 
 In Grafana, open **Counter** (`dataq-counter`). Choose a device, counter, rule version, transitions
-and labels. **Overview** overlays arrows on the latest camera image, with counts per direction and
-an interval chart. Each area has its own color and a centered name. Arrowheads point toward the destination; the curves summarize endpoints,
+and labels. **Overview** overlays arrows on the latest camera image and compares direction and
+label counts as side-by-side bars in each interval. Each area has its own color and a centered name. Arrowheads point toward the destination; the curves summarize endpoints,
 not actual routes. Click an arrow label to filter
 the dashboard to that transition. **Patterns** shows observed totals by local weekday and hour.
 Both views include a table by direction and label and support day-part and weekday filters.
@@ -144,9 +144,10 @@ Regenerate the dashboard with `python3 grafana/build-dashboard.py --counter`.
 
 ## Speed dashboard
 
-**Speed** (`dataq-speed`) uses Grafana's built-in bar chart and table panels with the Infinity
+**Speed** (`dataq-speed`) uses Grafana's built-in bar charts with the Infinity
 datasource. Enroll discovered radars in dataq-store's **Max Speed** admin tab. Select the radar
-and date range to view its 1–140 km/h distribution, ranked speeding hours, and counts by weekday.
+and date range to view its full-width 1–140 km/h distribution, speeding by local hour
+from 00:00 to 23:00, and counts by weekday.
 Readings survive path retention, and the current radar settings apply to the entire selected range.
 
 Regenerate the dashboard with `python3 grafana/build-dashboard.py --speed`.

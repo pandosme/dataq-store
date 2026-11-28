@@ -123,13 +123,13 @@
     },
     {
       "id": 2,
-      "title": "Speeding by hour (ranked)",
+      "title": "Speeding by hour",
       "description": "Counts vehicles strictly over the current radar limit, by path start time in the radar's time zone.",
-      "type": "table",
+      "type": "barchart",
       "gridPos": {
         "x": 0,
         "y": 13,
-        "w": 9,
+        "w": 24,
         "h": 14
       },
       "datasource": {
@@ -173,19 +173,38 @@
         },
         "overrides": []
       },
+      "transformations": [
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "Local hour",
+                "desc": false
+              }
+            ]
+          }
+        }
+      ],
       "options": {
-        "showHeader": true
+        "xField": "Local hour",
+        "orientation": "vertical",
+        "showValue": "never",
+        "xTickLabelSpacing": 0,
+        "legend": {
+          "showLegend": false
+        }
       }
     },
     {
       "id": 3,
       "title": "Speeding by weekday",
       "description": "Counts vehicles strictly over the current radar limit, by path start weekday in the radar's time zone.",
-      "type": "table",
+      "type": "barchart",
       "gridPos": {
-        "x": 9,
-        "y": 13,
-        "w": 15,
+        "x": 0,
+        "y": 27,
+        "w": 24,
         "h": 14
       },
       "datasource": {
@@ -230,7 +249,13 @@
         "overrides": []
       },
       "options": {
-        "showHeader": true
+        "xField": "Local weekday",
+        "orientation": "vertical",
+        "showValue": "never",
+        "xTickLabelSpacing": 0,
+        "legend": {
+          "showLegend": false
+        }
       }
     }
   ]

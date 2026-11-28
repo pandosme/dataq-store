@@ -141,5 +141,5 @@ return {
     min: Math.min(rows[0]?.time ?? Infinity, Number(context.grafana.replaceVariables('${__from}'))),
     max: Number(context.grafana.replaceVariables('${__to}')), axisLabel: { formatter: (value) => format.format(value) } },
   yAxis: { type: 'value', min: 0, minInterval: 1 },
-  series: [...series].map(([name, data]) => ({ name, type: 'bar', stack: 'count', data })),
+  series: [...series].map(([name, data]) => ({ name, type: 'bar', data })),
 };

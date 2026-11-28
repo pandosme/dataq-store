@@ -361,7 +361,7 @@ readings. A device purge or deletion removes its speed history.
 
 The histogram shows 1–140 km/h in whole-number bins (each bin includes speeds up to, but not
 including, the next whole km/h). All readings strictly above the current limit count in the
-24-hour and seven-weekday tables, even if they fall outside the histogram. Changing the limit
+24-hour and seven-weekday bar charts, even if they fall outside the histogram. Changing the limit
 reclassifies past readings. Hour and weekday use the local path start time because the time of
 peak speed is not recorded.
 

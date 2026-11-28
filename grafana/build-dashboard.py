@@ -321,6 +321,7 @@ if args.counter:
     dashboard["panels"] = [
         {"id": 1, "type": "volkovlabs-echarts-panel", "title": "Counter analysis",
          "description": "Arrows summarize start-to-end transitions, not exact routes. Click an arrow label to filter. "
+                        "Bars for different directions and labels appear side by side. "
                         "Blank intervals have no recorded transitions; coverage is not inferred.",
          "gridPos": {"x": 0, "y": 0, "w": 24, "h": 29}, "datasource": DS,
          "targets": [infinity("A", "/api/counters/query", "data", [
@@ -353,17 +354,18 @@ if args.speed:
     }]
 
     def speed_panel(pid, view, title, label, count, description, x, y, w, h):
-        table = view != "distribution"
         return {
             "id": pid, "title": title, "description": description,
-            "type": "table" if table else "barchart",
+            "type": "barchart",
             "gridPos": {"x": x, "y": y, "w": w, "h": h}, "datasource": DS,
             "targets": [infinity("A", f"/api/speed/{view}?serial=${{radar:percentencode}}&from=${{__from}}&to=${{__to}}", "data", [
                 {"selector": "category", "text": label, "type": "string"},
                 {"selector": "count", "text": count, "type": "number"},
             ])],
             "fieldConfig": {"defaults": {"decimals": 0, "min": 0}, "overrides": []},
-            "options": {"showHeader": True} if table else {
+            **({"transformations": [{"id": "sortBy", "options": {"sort": [{"field": label, "desc": False}]}}]}
+               if view == "hours" else {}),
+            "options": {
                 "xField": label, "orientation": "vertical", "showValue": "never",
                 "xTickLabelSpacing": 100 if view == "distribution" else 0,
                 "legend": {"showLegend": False},
@@ -375,12 +377,12 @@ if args.speed:
                     "One count per vehicle path in recorded history. Each bar starts at the displayed whole km/h; "
                     "only speeds from 1 to below 141 km/h appear here. Set up the radar in /admin → Max Speed.",
                     0, 0, 24, 13),
-        speed_panel(2, "hours", "Speeding by hour (ranked)", "Local hour", "Speeding vehicles",
+        speed_panel(2, "hours", "Speeding by hour", "Local hour", "Speeding vehicles",
                     "Counts vehicles strictly over the current radar limit, by path start time in the radar's time zone.",
-                    0, 13, 9, 14),
+                    0, 13, 24, 14),
         speed_panel(3, "weekdays", "Speeding by weekday", "Local weekday", "Speeding vehicles",
                     "Counts vehicles strictly over the current radar limit, by path start weekday in the radar's time zone.",
-                    9, 13, 15, 14),
+                    0, 27, 24, 14),
     ]
     if args.out == str(here / "provisioning" / "dashboards" / "dataq-scene.json"):
         args.out = str(here / "provisioning" / "dashboards" / "dataq-speed.json")

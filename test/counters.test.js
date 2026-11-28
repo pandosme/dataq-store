@@ -76,6 +76,8 @@ test('Counter panel draws both directions, sums labels on arrows and filters on 
     { from: 'c', to: 'a', transition: 'Return', label: 'Car', count: 5 },
   ];
   const rows = totals.map((row) => ({ ...row, time: 1000, day: 1, hour: 7 }));
+  rows.push({ ...totals[0], count: 4, time: 1500, day: 1, hour: 8 });
+  totals[0].count += 4;
   const updates = [];
   const context = { panel: { chart: { getWidth: () => 800, getHeight: () => 700 },
     data: { series: [{ fields: [{ name: 'scene', values: [JSON.stringify({ areas: body.areas, rows, totals,
@@ -83,6 +85,10 @@ test('Counter panel draws both directions, sums labels on arrows and filters on 
   grafana: { replaceVariables: (key) => key === '$counterView' ? 'overview' : key === '${__from}' ? '0' : '2000',
     locationService: { partial: (values) => updates.push(values) } } };
   const overview = render(context);
+  const [straight, , reverse] = overview.series;
+  assert.ok(overview.series.every((item) => item.type === 'bar' && !item.stack));
+  assert.deepEqual(straight.data, [[1000, 8], [1500, 4]]);
+  assert.deepEqual(reverse.data, [[1000, 5]]);
   const viewerTime = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   assert.equal(overview.xAxis.axisLabel.formatter(rows[0].time), viewerTime.format(rows[0].time));
   assert.match(overview.title.subtext, /Scene: Pacific\/Auckland/);
@@ -105,12 +111,12 @@ test('Counter panel draws both directions, sums labels on arrows and filters on 
     assert.ok(Math.hypot(...baseToTip) >= 13 - 1e-9);
     assert.ok(Math.hypot(tipX - x2, tipY - y2) > 20);
   }
-  const label = overview.graphic.find((item) => item.style?.text === 'Straight · 10');
-  assert.match(label.tooltip.formatter, /Car: 8.*Bike: 2/);
+  const label = overview.graphic.find((item) => item.style?.text === 'Straight · 14');
+  assert.match(label.tooltip.formatter, /Car: 12.*Bike: 2/);
   label.onclick();
   assert.deepEqual(updates, [{ 'var-counterTransition': 'a:c' }]);
   context.grafana.replaceVariables = () => 'patterns';
   const patterns = render(context);
   assert.match(patterns.title.text, /scene time/);
-  assert.deepEqual(patterns.series[0].data, [[7, 0, 15]]);
+  assert.deepEqual(patterns.series[0].data, [[7, 0, 15], [8, 0, 4]]);
 });
