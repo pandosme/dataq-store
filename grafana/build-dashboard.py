@@ -372,17 +372,37 @@ if args.speed:
             },
         }
 
+    def speed_stat_panel(pid, title, field, description, x, unit, decimals):
+        return {
+            "id": pid, "title": title, "description": description, "type": "stat",
+            "gridPos": {"x": x, "y": 0, "w": 12, "h": 5}, "datasource": DS,
+            "targets": [infinity("A", "/api/speed/summary?serial=${radar:percentencode}&from=${__from}&to=${__to}",
+                                "data", [{"selector": field, "text": title, "type": "number"}])],
+            "fieldConfig": {"defaults": {"decimals": decimals, "min": 0, "unit": unit}, "overrides": []},
+            "options": {
+                "colorMode": "value", "graphMode": "none", "justifyMode": "auto",
+                "orientation": "auto", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": False},
+                "textMode": "auto",
+            },
+        }
+
     dashboard["panels"] = [
+        speed_stat_panel(4, "Total vehicles", "totalVehicles",
+                         "Unique recorded vehicle readings in the selected time range.",
+                         0, "short", 0),
+        speed_stat_panel(5, "Vehicles speeding", "speedingPercentage",
+                         "Percentage of recorded vehicles strictly over the current radar limit.",
+                         12, "percent", 1),
         speed_panel(1, "distribution", "Maximum speed distribution", "Speed (km/h)", "Vehicles",
                     "One count per vehicle path in recorded history. Each bar starts at the displayed whole km/h; "
                     "only speeds from 1 to below 141 km/h appear here. Set up the radar in /admin → Max Speed.",
-                    0, 0, 24, 13),
+                    0, 5, 24, 13),
         speed_panel(2, "hours", "Speeding by hour", "Local hour", "Speeding vehicles",
                     "Counts vehicles strictly over the current radar limit, by path start time in the radar's time zone.",
-                    0, 13, 24, 14),
+                    0, 18, 24, 14),
         speed_panel(3, "weekdays", "Speeding by weekday", "Local weekday", "Speeding vehicles",
                     "Counts vehicles strictly over the current radar limit, by path start weekday in the radar's time zone.",
-                    0, 27, 24, 14),
+                    0, 32, 24, 14),
     ]
     if args.out == str(here / "provisioning" / "dashboards" / "dataq-scene.json"):
         args.out = str(here / "provisioning" / "dashboards" / "dataq-speed.json")

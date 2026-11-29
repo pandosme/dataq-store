@@ -153,7 +153,7 @@ export function createApi(store, config, stats) {
       }));
       return { success: true, data };
     }],
-    ['GET', /^\/api\/speed\/(distribution|hours|weekdays)$/, true, async (req, [view]) => {
+    ['GET', /^\/api\/speed\/(summary|distribution|hours|weekdays)$/, true, async (req, [view]) => {
       const params = new URL(req.url, 'http://localhost').searchParams;
       const serial = params.get('serial');
       const epoch = (value) => /^\d+$/.test(value ?? '') ? Number(value) : NaN;

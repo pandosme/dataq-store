@@ -97,6 +97,21 @@ export async function querySpeed(readings, { serial, from, to, settings, view, m
     { $match: { serial, timestamp: { $gte: from, $lt: to } } },
     { $project: { timestamp: 1, kph: unit === 'm/s' ? { $multiply: [speed, KPH_PER_MPS] } : speed } },
   ];
+  if (view === 'summary') {
+    pipeline.push({ $group: {
+      _id: null,
+      totalVehicles: { $sum: 1 },
+      speedingVehicles: { $sum: { $cond: [{ $gt: ['$kph', Decimal128.fromString(String(limitKph))] }, 1, 0] } },
+    } });
+    const [summary] = await readings.aggregate(pipeline, { maxTimeMS }).toArray();
+    const totalVehicles = summary?.totalVehicles ?? 0;
+    const speedingVehicles = summary?.speedingVehicles ?? 0;
+    return [{
+      totalVehicles,
+      speedingVehicles,
+      speedingPercentage: totalVehicles ? speedingVehicles / totalVehicles * 100 : 0,
+    }];
+  }
   if (view === 'distribution') {
     pipeline.push({ $match: { kph: { $gte: Decimal128.fromString('1'), $lt: Decimal128.fromString('141') } } });
   } else {

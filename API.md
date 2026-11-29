@@ -67,14 +67,19 @@ duration-weighted average. Missing buckets are not returned. If results or optio
 
 `GET /api/speed/devices` lists active devices with speed settings as `{text, value}` options
 (`value` is the device serial). Use that serial with
-`GET /api/speed/{distribution|hours|weekdays}?serial=...&from=...&to=...`.
+`GET /api/speed/{summary|distribution|hours|weekdays}?serial=...&from=...&to=...`.
 Times are epoch milliseconds, inclusive at `from` and exclusive at `to`.
 
-The response is `{"success":true,"data":[{"category":"…","count":0},…]}`. All bins are returned,
-including empty bins. `distribution` counts one valid numeric, nonnegative `maxSpeed` per
-`Car`, `Vehicle`, `Bus` or `Truck` track. Speed is converted to km/h using the radar setting and
-grouped into 140 bins (`1` through `140`; e.g. `36` means 36 to below 37). Speeds outside this
-range are omitted from the histogram.
+`summary` returns one row with `totalVehicles`, `speedingVehicles` and
+`speedingPercentage` for the selected range. Total vehicles includes speeds outside the
+histogram range; speeding means strictly above the radar's current limit. The percentage is
+zero when there are no recorded vehicles.
+For distribution, hours and weekdays, the response is
+`{"success":true,"data":[{"category":"…","count":0},…]}`. All bins are returned, including
+empty bins. `distribution` counts one valid numeric, nonnegative `maxSpeed` per `Car`, `Vehicle`,
+`Bus` or `Truck` track. Speed is converted to km/h using the radar setting and grouped into
+140 bins (`1` through `140`; e.g. `36` means 36 to below 37). Speeds outside this range are
+omitted from the histogram.
 `hours` and `weekdays` count only speeds strictly above the radar's current limit. They use
 the local path start time in the configured radar time zone; hours are ranked by count.
 These authenticated read-only endpoints query durable speed readings. Monitor a discovered

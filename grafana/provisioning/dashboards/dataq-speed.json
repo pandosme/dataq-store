@@ -60,13 +60,139 @@
   },
   "panels": [
     {
+      "id": 4,
+      "title": "Total vehicles",
+      "description": "Unique recorded vehicle readings in the selected time range.",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 5
+      },
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "dataq-store"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "dataq-store"
+          },
+          "type": "json",
+          "source": "url",
+          "parser": "backend",
+          "format": "table",
+          "url": "/api/speed/summary?serial=${radar:percentencode}&from=${__from}&to=${__to}",
+          "root_selector": "data",
+          "columns": [
+            {
+              "selector": "totalVehicles",
+              "text": "Total vehicles",
+              "type": "number"
+            }
+          ],
+          "url_options": {
+            "method": "GET"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "min": 0,
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 5,
+      "title": "Vehicles speeding",
+      "description": "Percentage of recorded vehicles strictly over the current radar limit.",
+      "type": "stat",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 5
+      },
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "dataq-store"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "dataq-store"
+          },
+          "type": "json",
+          "source": "url",
+          "parser": "backend",
+          "format": "table",
+          "url": "/api/speed/summary?serial=${radar:percentencode}&from=${__from}&to=${__to}",
+          "root_selector": "data",
+          "columns": [
+            {
+              "selector": "speedingPercentage",
+              "text": "Vehicles speeding",
+              "type": "number"
+            }
+          ],
+          "url_options": {
+            "method": "GET"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 1,
+          "min": 0,
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      }
+    },
+    {
       "id": 1,
       "title": "Maximum speed distribution",
       "description": "One count per vehicle path in recorded history. Each bar starts at the displayed whole km/h; only speeds from 1 to below 141 km/h appear here. Set up the radar in /admin \u2192 Max Speed.",
       "type": "barchart",
       "gridPos": {
         "x": 0,
-        "y": 0,
+        "y": 5,
         "w": 24,
         "h": 13
       },
@@ -128,7 +254,7 @@
       "type": "barchart",
       "gridPos": {
         "x": 0,
-        "y": 13,
+        "y": 18,
         "w": 24,
         "h": 14
       },
@@ -203,7 +329,7 @@
       "type": "barchart",
       "gridPos": {
         "x": 0,
-        "y": 27,
+        "y": 32,
         "w": 24,
         "h": 14
       },

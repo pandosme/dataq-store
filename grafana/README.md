@@ -146,7 +146,8 @@ Regenerate the dashboard with `python3 grafana/build-dashboard.py --counter`.
 
 **Speed** (`dataq-speed`) uses Grafana's built-in bar charts with the Infinity
 datasource. Enroll discovered radars in dataq-store's **Max Speed** admin tab. Select the radar
-and date range to view its full-width 1–140 km/h distribution, speeding by local hour
+and date range to view the total number of recorded vehicles and the percentage exceeding the
+current radar limit, plus its full-width 1–140 km/h distribution, speeding by local hour
 from 00:00 to 23:00, and counts by weekday.
 Readings survive path retention, and the current radar settings apply to the entire selected range.
 
