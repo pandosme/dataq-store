@@ -352,13 +352,15 @@ if args.speed:
                       {"selector": "value", "text": "__value", "type": "string"},
                   ])},
     }]
+    # Speed is a running total over all recorded readings (from=0 up to now), so the time picker is hidden.
+    dashboard["timepicker"] = {"hidden": True}
 
     def speed_panel(pid, view, title, label, count, description, x, y, w, h):
         return {
             "id": pid, "title": title, "description": description,
             "type": "barchart",
             "gridPos": {"x": x, "y": y, "w": w, "h": h}, "datasource": DS,
-            "targets": [infinity("A", f"/api/speed/{view}?serial=${{radar:percentencode}}&from=${{__from}}&to=${{__to}}", "data", [
+            "targets": [infinity("A", f"/api/speed/{view}?serial=${{radar:percentencode}}&from=0&to=${{__to}}", "data", [
                 {"selector": "category", "text": label, "type": "string"},
                 {"selector": "count", "text": count, "type": "number"},
             ])],
@@ -376,7 +378,7 @@ if args.speed:
         return {
             "id": pid, "title": title, "description": description, "type": "stat",
             "gridPos": {"x": x, "y": 0, "w": 12, "h": 5}, "datasource": DS,
-            "targets": [infinity("A", "/api/speed/summary?serial=${radar:percentencode}&from=${__from}&to=${__to}",
+            "targets": [infinity("A", "/api/speed/summary?serial=${radar:percentencode}&from=0&to=${__to}",
                                 "data", [{"selector": field, "text": title, "type": "number"}])],
             "fieldConfig": {"defaults": {"decimals": decimals, "min": 0, "unit": unit}, "overrides": []},
             "options": {
@@ -388,10 +390,10 @@ if args.speed:
 
     dashboard["panels"] = [
         speed_stat_panel(4, "Total vehicles", "totalVehicles",
-                         "Unique recorded vehicle readings in the selected time range.",
+                         "Unique recorded vehicle readings, all time.",
                          0, "short", 0),
         speed_stat_panel(5, "Vehicles speeding", "speedingPercentage",
-                         "Percentage of recorded vehicles strictly over the current radar limit.",
+                         "Percentage of all recorded vehicles strictly over the current radar limit.",
                          12, "percent", 1),
         speed_panel(1, "distribution", "Maximum speed distribution", "Speed (km/h)", "Vehicles",
                     "One count per vehicle path in recorded history. Each bar starts at the displayed whole km/h; "

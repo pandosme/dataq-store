@@ -62,7 +62,7 @@
     {
       "id": 4,
       "title": "Total vehicles",
-      "description": "Unique recorded vehicle readings in the selected time range.",
+      "description": "Unique recorded vehicle readings, all time.",
       "type": "stat",
       "gridPos": {
         "x": 0,
@@ -85,7 +85,7 @@
           "source": "url",
           "parser": "backend",
           "format": "table",
-          "url": "/api/speed/summary?serial=${radar:percentencode}&from=${__from}&to=${__to}",
+          "url": "/api/speed/summary?serial=${radar:percentencode}&from=0&to=${__to}",
           "root_selector": "data",
           "columns": [
             {
@@ -125,7 +125,7 @@
     {
       "id": 5,
       "title": "Vehicles speeding",
-      "description": "Percentage of recorded vehicles strictly over the current radar limit.",
+      "description": "Percentage of all recorded vehicles strictly over the current radar limit.",
       "type": "stat",
       "gridPos": {
         "x": 12,
@@ -148,7 +148,7 @@
           "source": "url",
           "parser": "backend",
           "format": "table",
-          "url": "/api/speed/summary?serial=${radar:percentencode}&from=${__from}&to=${__to}",
+          "url": "/api/speed/summary?serial=${radar:percentencode}&from=0&to=${__to}",
           "root_selector": "data",
           "columns": [
             {
@@ -211,7 +211,7 @@
           "source": "url",
           "parser": "backend",
           "format": "table",
-          "url": "/api/speed/distribution?serial=${radar:percentencode}&from=${__from}&to=${__to}",
+          "url": "/api/speed/distribution?serial=${radar:percentencode}&from=0&to=${__to}",
           "root_selector": "data",
           "columns": [
             {
@@ -273,7 +273,7 @@
           "source": "url",
           "parser": "backend",
           "format": "table",
-          "url": "/api/speed/hours?serial=${radar:percentencode}&from=${__from}&to=${__to}",
+          "url": "/api/speed/hours?serial=${radar:percentencode}&from=0&to=${__to}",
           "root_selector": "data",
           "columns": [
             {
@@ -348,7 +348,7 @@
           "source": "url",
           "parser": "backend",
           "format": "table",
-          "url": "/api/speed/weekdays?serial=${radar:percentencode}&from=${__from}&to=${__to}",
+          "url": "/api/speed/weekdays?serial=${radar:percentencode}&from=0&to=${__to}",
           "root_selector": "data",
           "columns": [
             {
@@ -384,5 +384,8 @@
         }
       }
     }
-  ]
+  ],
+  "timepicker": {
+    "hidden": true
+  }
 }
