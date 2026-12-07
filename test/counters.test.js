@@ -209,7 +209,7 @@ test('Counter panel draws both directions, sums labels on arrows and filters on 
   assert.deepEqual(patterns.series[0].data, [[7, 0, 15], [8, 0, 4]]);
 });
 
-test('same-area badges do not overlap and filter their area count', () => {
+test('same-area badges sit along their area left edges and filter their count', () => {
   const render = new Function('context', readFileSync(new URL('../grafana/counter-panel.js', import.meta.url), 'utf8'));
   const totals = body.areas.map(({ id }) => ({ from: id, to: id, transition: `Stayed in ${id.toUpperCase()}`,
     label: 'Car', count: 2 }));
@@ -223,10 +223,18 @@ test('same-area badges do not overlap and filter their area count', () => {
   assert.equal(badges.length, 3);
   for (const [i, badge] of badges.entries()) for (const other of badges.slice(i + 1)) {
     const a = badge.style, b = other.style;
-    assert.ok(a.x + a.width + 10 <= b.x || b.x + b.width + 10 <= a.x ||
+    assert.ok(a.x + a.text.length * 9 + 10 <= b.x || b.x + b.text.length * 9 + 10 <= a.x ||
       a.y + 24 <= b.y || b.y + 24 <= a.y);
   }
-  assert.ok(badges.every((item) => item.style.y + 24 < chart.grid.top));
+  const polygons = chart.graphic.filter((item) => item.type === 'polygon' && item.silent);
+  for (const [i, badge] of badges.entries()) {
+    const xs = polygons[i].shape.points.map((p) => p[0]), ys = polygons[i].shape.points.map((p) => p[1]);
+    assert.equal(badge.style.x, Math.min(...xs) + 6);
+    assert.ok(badge.style.y >= Math.min(...ys) && badge.style.y <= Math.max(...ys));
+    assert.equal(badge.style.fill, polygons[i].style.stroke);
+    const name = chart.graphic.find((item) => item.style?.text === body.areas[i].name);
+    assert.ok(Math.abs(badge.style.y - name.style.y) >= 18);
+  }
   assert.match(badges[0].tooltip.formatter, /first and last points.*Car: 2/);
   badges[0].onclick();
   assert.deepEqual(updates, [{ 'var-counterTransition': 'a:a' }]);
@@ -246,9 +254,27 @@ test('each area has a zero badge when its same-area counts are missing', () => {
       locationService: { partial: (values) => updates.push(values) } } });
     const badges = chart.graphic.filter((item) => item.style?.text?.startsWith('↻ '));
     assert.deepEqual(badges.map((item) => item.style.text),
-      [`↻ A · ${totals.length ? 8 : 0}`, '↻ B · 0', '↻ C · 0']);
+      [`↻ ${totals.length ? 8 : 0}`, '↻ 0', '↻ 0']);
     assert.match(badges[1].tooltip.formatter, /No matching recorded counts for the current filters/);
     badges[1].onclick();
     assert.deepEqual(updates, [{ 'var-counterTransition': 'b:b' }]);
+  }
+});
+
+test('same-area badge follows a sloping left edge instead of the image edge', () => {
+  const render = new Function('context', readFileSync(new URL('../grafana/counter-panel.js', import.meta.url), 'utf8'));
+  const areas = [{ id: 'slope', name: 'Sloping area', points: [
+    { x: 100, y: 100 }, { x: 500, y: 100 }, { x: 500, y: 800 }, { x: 300, y: 800 },
+  ] }];
+  for (const width of [400, 800]) {
+    const chart = render({ panel: { chart: { getWidth: () => width, getHeight: () => 700 },
+      data: { series: [{ fields: [{ name: 'scene', values: [JSON.stringify({ areas, totals: [], rows: [] })] }] }] } },
+    grafana: { replaceVariables: () => '0', locationService: {} } });
+    const badge = chart.graphic.find((item) => item.style?.text === '↻ 0');
+    const polygon = chart.graphic.find((item) => item.type === 'polygon');
+    const [a, , , b] = polygon.shape.points;
+    const edgeX = a[0] + (badge.style.y - a[1]) * (b[0] - a[0]) / (b[1] - a[1]);
+    assert.ok(Math.abs(badge.style.x - edgeX - 6) < 1e-8);
+    assert.match(badge.tooltip.formatter, /Stayed in Sloping area/);
   }
 });

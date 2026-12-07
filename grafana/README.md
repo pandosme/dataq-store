@@ -138,8 +138,9 @@ counts but keeps definitions, and device deletion removes both.
 In Grafana, open **Counter** (`dataq-counter`). Choose a device, counter, rule version, transitions
 and labels. **Overview** overlays arrows on the latest camera image and compares direction and
 label counts as side-by-side bars in each interval. Each area has its own color and a centered name;
-distinct colors separate the directional arrows. Circular-arrow badges below the image show
-counts for tracks starting and ending in the same area.
+distinct colors separate the directional arrows. Each area's left edge has a circular-arrow
+icon followed by its count for tracks starting and ending in that area. The icon and count use
+the area's color; hover for the area name and per-label counts, or click to filter that area.
 Each configured area has a badge, including **0** when no recorded counts match the current filters.
 Select **Latest rules** to see newly saved labels such as Vehicle, and reload the dashboard after
 editing a counter so its label and transition options refresh.

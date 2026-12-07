@@ -67,12 +67,9 @@ const routeColors = ['#facc15', '#38bdf8', '#fb7185', '#a3e635', '#c084fc', '#fb
 const colorsByRoute = new Map([...routes].sort((a, b) =>
   `${a.from}:${a.to}`.localeCompare(`${b.from}:${b.to}`))
   .map((route, i) => [`${route.from}:${route.to}`, routeColors[i]]));
-const badgeColumns = Math.max(1, Math.min(3, Math.floor((W - 32) / 150)));
-const badgeRows = Math.ceil(stays.length / badgeColumns);
-const badgeHeight = badgeRows ? badgeRows * 26 + 8 : 0;
 const [aw, ah] = (snapshot?.aspectRatio || '16:9').split(':').map(Number);
 const ar = aw > 0 && ah > 0 ? aw / ah : 16 / 9;
-const limitH = Math.max(20, H * .57 - 65 - badgeHeight), width = Math.min(Math.max(10, W - 32), limitH * ar), height = width / ar;
+const limitH = Math.max(20, H * .57 - 65), width = Math.min(Math.max(10, W - 32), limitH * ar), height = width / ar;
 const left = (W - width) / 2, top = 65;
 const loc = (p) => [left + p.x * width / 1000, top + p.y * height / 1000];
 const anchors = new Map();
@@ -82,6 +79,10 @@ if (snapshot?.image) graphic.push({ type: 'image', style: {
 }, silent: true });
 const areaColors = ['#67e8f9', '#fb923c', '#c4b5fd', '#86efac', '#f9a8d4', '#60a5fa',
   '#fde047', '#2dd4bf', '#fca5a5', '#a3e635', '#e879f9', '#fcd7ae'];
+const intersections = (points, y) => points.flatMap(([ax, ay], i) => {
+  const [bx, by] = points[(i + 1) % points.length];
+  return (ay > y) !== (by > y) ? [ax + (y - ay) * (bx - ax) / (by - ay)] : [];
+}).sort((a, b) => a - b);
 function areaCenter(points) {
   const edges = points.map((a, i) => [a, points[(i + 1) % points.length]]);
   let twiceArea = 0, sumX = 0, sumY = 0;
@@ -91,13 +92,11 @@ function areaCenter(points) {
     sumX += (ax + bx) * cross;
     sumY += (ay + by) * cross;
   }
-  const intersections = (y) => edges.flatMap(([[ax, ay], [bx, by]]) =>
-    (ay > y) !== (by > y) ? [ax + (y - ay) * (bx - ax) / (by - ay)] : []).sort((a, b) => a - b);
   const x = sumX / (3 * twiceArea), y = sumY / (3 * twiceArea);
-  if (intersections(y).filter((edgeX) => edgeX > x).length % 2) return [x, y];
+  if (intersections(points, y).filter((edgeX) => edgeX > x).length % 2) return [x, y];
   const heights = points.map((p) => p[1]);
   const midY = (Math.min(...heights) + Math.max(...heights)) / 2;
-  const hits = intersections(midY);
+  const hits = intersections(points, midY);
   let widest = -1, center = points[0][0];
   for (let i = 0; i + 1 < hits.length; i += 2) {
     const span = hits[i + 1] - hits[i];
@@ -146,15 +145,34 @@ for (const route of routes) {
   tooltip: { formatter: `${esc(title(route.from, route.to))}<br>${route.labels.map(esc).join('<br>')}` },
   onclick: click, cursor: 'pointer' });
 }
-const badgeWidth = Math.max(10, (W - 32) / badgeColumns);
+const occupied = graphic.filter((item) => item.type === 'text').map(({ style }) => ({
+  x: style.x - style.text.length * 6 - 5, y: style.y - 9,
+  width: style.text.length * 12 + 10, height: 18,
+}));
+const overlaps = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width &&
+  a.y < b.y + b.height && b.y < a.y + a.height;
 for (const [i, stay] of stays.entries()) {
-  const area = areas.find((item) => item.id === stay.from);
-  const color = areaColors[areas.indexOf(area) % areaColors.length];
+  const area = areas[i], points = area.points.map(loc);
+  const [, centerY] = anchors.get(area.id);
+  const text = `↻ ${stay.count.toLocaleString()}`, badgeWidth = text.length * 9 + 10;
+  const ys = points.map((p) => p[1]), minY = Math.min(...ys), maxY = Math.max(...ys);
+  let x = intersections(points, centerY)[0] + 6, y = centerY;
+  const candidates = [0, 26, -26, 52, -52, 78, -78].map((offset) => centerY + offset);
+  candidates.push(maxY - 2, minY + 2);
+  for (const candidateY of candidates) {
+    if (candidateY <= minY || candidateY >= maxY) continue;
+    const hits = intersections(points, candidateY);
+    if (hits.length < 2) continue;
+    const box = { x: hits[0] + 1, y: candidateY - 9, width: badgeWidth, height: 18 };
+    if (box.x + box.width > left + width || occupied.some((other) => overlaps(box, other))) continue;
+    x = hits[0] + 6; y = candidateY; break;
+  }
+  occupied.push({ x: x - 5, y: y - 9, width: badgeWidth, height: 18 });
+  const color = areaColors[i % areaColors.length];
   graphic.push({ type: 'text', z: 9, style: {
-    x: 16 + (i % badgeColumns) * badgeWidth, y: top + height + 8 + Math.floor(i / badgeColumns) * 26,
-    width: Math.max(0, badgeWidth - 14), overflow: 'truncate',
-    text: `↻ ${area.name} · ${stay.count.toLocaleString()}`, fill: color,
-    backgroundColor: '#182438', padding: [3, 5], lineHeight: 18,
+    x, y, text, fill: color, font: 'bold 14px monospace',
+    align: 'left', verticalAlign: 'middle',
+    backgroundColor: '#182438', padding: [2, 5], lineHeight: 14,
   }, tooltip: { formatter: `${esc(stay.transition)} (first and last points)<br>` +
     (stay.labels.length ? stay.labels.map(esc).join('<br>') : 'No matching recorded counts for the current filters.') },
   onclick: () => context.grafana.locationService.partial({ 'var-counterTransition': `${stay.from}:${stay.to}` }, false),
@@ -163,7 +181,7 @@ for (const [i, stay] of stays.entries()) {
 return {
   title: { text: 'Scene flow', subtext: subtext(headline) },
   graphic,
-  grid: { top: Math.max(top + height + badgeHeight + 35, H * .62), bottom: 65, left: 60, right: 30 },
+  grid: { top: Math.max(top + height + 35, H * .62), bottom: 65, left: 60, right: 30 },
   legend: { type: 'scroll', bottom: 4, textStyle: { color: '#a8b3c7' } },
   tooltip: { trigger: 'item', formatter: (p) => p.value
     ? `${esc(p.seriesName)}<br>${esc(tooltipTime.format(p.value[0]))}: ${p.value[1]}` : '' },
