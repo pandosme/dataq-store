@@ -1,7 +1,7 @@
 const el = (id) => document.getElementById(`counter-${id}`);
 const canvas = el('scene'), ctx = canvas.getContext('2d');
 const colors = ['#67e8f9', '#facc15', '#f9a8d4', '#c4b5fd', '#86efac', '#fdba74'];
-const objectLabels = ['Human', 'Car', 'Bus', 'Truck', 'Bike'];
+const objectLabels = ['Human', 'Vehicle', 'Car', 'Bus', 'Truck', 'Bike'];
 let counters = [], cameras = [], selected, areas = [], names = {}, preview = [], picture, readOnly = false;
 let previewId = 0, dragging, poll;
 

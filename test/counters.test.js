@@ -2,7 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { runInNewContext } from 'node:vm';
 import { classifyPath, counterDefinition, revisedRules, recordTransition } from '../src/counters.js';
+import { counterOptions } from '../src/counter-query.js';
 import { pathIdentity } from '../src/identity.js';
 
 const area = (id, x) => ({ id, name: id.toUpperCase(), points: [
@@ -22,6 +24,36 @@ test('counts one first-to-last transition at the exit time, separately by label'
   assert.equal(classifyPath(rule, { ...path, path: [path.path[0], { x: 50, y: 10, t: 3 }] }), null);
   assert.equal(classifyPath(rule, { ...path, path: [path.path[0], { x: 650, y: 10 }] }), null);
   assert.equal(classifyPath(rule, { ...path, path: [path.path[0], { x: 800, y: 10, t: 3 }] }), null);
+});
+
+test('counter editor and dashboard support radar Vehicle without changing Car', async () => {
+  const elements = new Map();
+  const element = () => ({
+    children: [], append(...children) { this.children.push(...children); },
+    replaceChildren(...children) { this.children = children; },
+    querySelectorAll() { return this.children.flatMap((label) => label.children.filter((input) => input.checked)); },
+    querySelector() { return element(); }, addEventListener() {}, getContext() { return {}; },
+  });
+  const document = {
+    getElementById(id) { if (!elements.has(id)) elements.set(id, element()); return elements.get(id); },
+    createElement: element,
+    addEventListener() {},
+  };
+  const script = readFileSync(new URL('../src/admin/counters.js', import.meta.url), 'utf8');
+  runInNewContext(`${script}\nrenderLabels([]);`, { document });
+  for (const label of elements.get('counter-labels').children) {
+    const input = label.children[0];
+    if (['Vehicle', 'Car'].includes(input.value)) input.checked = true;
+  }
+  const inputs = elements.get('counter-labels').querySelectorAll('input:checked');
+  assert.deepEqual(inputs.map((input) => input.value), ['Vehicle', 'Car']);
+  const rule = counterDefinition({ ...body, labels: inputs.map((input) => input.value) }, fail);
+  assert.equal(classifyPath(rule, { ...path, class: 'Vehicle' }).label, 'Vehicle');
+  assert.equal(classifyPath(rule, path).label, 'Car');
+  const store = { counters: { findOne: async () => ({ versions: [{ ...rule, id: 'v1' }] }) } };
+  const params = new URLSearchParams({ counter: '12345678-1234-1234-1234-123456789012', version: 'latest' });
+  assert.deepEqual(await counterOptions(store, 'labels', params, 100),
+    [{ value: 'Car', text: 'Car' }, { value: 'Vehicle', text: 'Vehicle' }]);
 });
 
 test('uses recorded birth time plus duration when the exit sample has no timestamp', () => {

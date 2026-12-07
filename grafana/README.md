@@ -114,7 +114,10 @@ in the Grafana image. Its data comes from dataq-store's occupancy API, not DataQ
 ## Counter dashboard
 
 In dataq-store Admin, open **Counters**, select a device, choose one or more object labels from
-the dropdown, and set the scene time zone. Choose **Add area**, name the area, then draw its
+the dropdown, and set the scene time zone. For radar counters, select **Vehicle** rather than
+**Car**; the dashboard offers labels from the selected rule. To update an existing radar counter,
+save it with Vehicle selected and backfill retained paths if historical counts are needed.
+Choose **Add area**, name the area, then draw its
 polygon. Click a polygon in the scene to select it. Draw at least two non-touching polygons over the camera
 image. Entry and exit overlays use up to five days of retained paths; the editor displays the number
 of preview paths and flags a capped preview. Name individual directions under **Transition names**.
