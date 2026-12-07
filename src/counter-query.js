@@ -31,7 +31,7 @@ export async function counterOptions(store, kind, params, maxResults) {
       const rule = params.get('version') === 'latest' ? item.versions.at(-1)
         : item.versions.find((rule) => rule.id === params.get('version'));
       if (rule) data = kind === 'labels' ? rule.labels.map((label) => ({ value: label, text: label }))
-        : rule.areas.flatMap((a) => rule.areas.filter((b) => a !== b).map((b) => ({
+        : rule.areas.flatMap((a) => rule.areas.map((b) => ({
           value: pairKey(a.id, b.id), text: transitionName(rule, a.id, b.id),
         })));
     }
@@ -56,7 +56,7 @@ export async function queryCounter(store, config, body, snapshotOf, fail) {
   const span = (to - from) / 86400000;
   const [unit, binSize] = steps[group === 'auto'
     ? span <= 2 ? 'hour' : span <= 90 ? 'day' : span <= 365 ? 'week' : 'month' : group];
-  const selected = rule.areas.flatMap((a) => rule.areas.filter((b) => a !== b && transitions.includes(pairKey(a.id, b.id)))
+  const selected = rule.areas.flatMap((a) => rule.areas.filter((b) => transitions.includes(pairKey(a.id, b.id)))
     .map((b) => ({ from: a.id, to: b.id })));
   let rows = [];
   if (labels.length && selected.length) {

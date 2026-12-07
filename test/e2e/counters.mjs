@@ -79,6 +79,22 @@ try {
   assert.equal(await store.counters.countDocuments(), 1);
   await api('/admin/api/cameras/CAM1/delete', { confirm: 'DELETE CAM1' });
   assert.equal(await store.counters.countDocuments(), 0);
+  assert.equal(await handleMessage(store, config, 'dataq/connect/CAM1', Buffer.from('{"connected":true}')), 'stored');
+  const stay = (id) => handleMessage(store, config, 'dataq/path/CAM1',
+    Buffer.from(JSON.stringify({ id, class: 'Car', timestamp: Date.UTC(2025, 0, 7, 0, 59, 59), age: 1,
+      path: [{ x: 50, y: 50, d: 0 }, { x: 500, y: 50, d: 0 }, { x: 55, y: 40, d: 0 }] })));
+  assert.equal(await stay('stay-historical'), 'stored');
+  const { data: { id: stayCounter } } = await api('/admin/api/counters/save', { ...rule, labels: ['Car'] });
+  assert.equal(await stay('stay-live'), 'stored');
+  await waitFor(async () => await store.counterEvents.countDocuments({ counter: stayCounter, from: 'A', to: 'A' }) === 1);
+  await api('/admin/api/counters/backfill', { id: stayCounter, serial: 'CAM1' });
+  await waitFor(async () => (await store.counters.findOne({ _id: stayCounter })).job.status === 'complete');
+  await api('/admin/api/counters/backfill', { id: stayCounter, serial: 'CAM1' });
+  await waitFor(async () => (await store.counters.findOne({ _id: stayCounter })).job.status === 'complete');
+  const stayCounts = { ...counts, counter: stayCounter, labels: ['Car'], transitions: ['A:A'] };
+  const stays = JSON.parse((await api('/api/counters/query', stayCounts)).data[0].scene);
+  assert.deepEqual(stays.totals.map(({ transition, label, count }) => [transition, label, count]),
+    [['Stayed in A', 'Car', 2]]);
   console.log('Counter admin, live counting, backfill, calendar queries and retention passed');
 } finally {
   await stop();

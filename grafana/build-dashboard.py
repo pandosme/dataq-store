@@ -320,7 +320,8 @@ if args.counter:
     )
     dashboard["panels"] = [
         {"id": 1, "type": "volkovlabs-echarts-panel", "title": "Counter analysis",
-         "description": "Arrows summarize start-to-end transitions, not exact routes. Click an arrow label to filter. "
+         "description": "Arrows summarize start-to-end transitions, not exact routes. Circular badges count tracks "
+                        "whose first and last points are in the same area. Click an arrow or badge to filter. "
                         "Bars for different directions and labels appear side by side. "
                         "Blank intervals have no recorded transitions; coverage is not inferred.",
          "gridPos": {"x": 0, "y": 0, "w": 24, "h": 29}, "datasource": DS,

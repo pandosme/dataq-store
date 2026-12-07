@@ -123,8 +123,11 @@ image. Entry and exit overlays use up to five days of retained paths; the editor
 of preview paths and flags a capped preview. Name individual directions under **Transition names**.
 The editor preserves the JPEG's aspect ratio and maps the stored 0–1000 coordinates to the full image.
 
-Saving activates live counting. Each stored path contributes at most one transition: its first and
-last points must fall in different areas. When the final sample has no timestamp, the counter
+Saving activates live counting. Each stored path contributes at most one count: its first and
+last points must fall in configured areas. If both are in the same area, it is counted as
+**Stayed in** that area, even if intermediate points leave it. This counts completed tracks,
+not current occupancy. Backfill retained paths to add these counts for existing counters.
+When the final sample has no timestamp, the counter
 estimates exit time from the path's birth timestamp plus its duration (`age`). Changing area
 geometry or labels starts a new rule version for incoming paths. Renaming areas or directions does
 not change classification. **Backfill all retained paths** fills missing counts in the background:
@@ -134,7 +137,9 @@ counts but keeps definitions, and device deletion removes both.
 
 In Grafana, open **Counter** (`dataq-counter`). Choose a device, counter, rule version, transitions
 and labels. **Overview** overlays arrows on the latest camera image and compares direction and
-label counts as side-by-side bars in each interval. Each area has its own color and a centered name. Arrowheads point toward the destination; the curves summarize endpoints,
+label counts as side-by-side bars in each interval. Each area has its own color and a centered name;
+distinct colors separate the directional arrows. Circular-arrow badges below the image show
+counts for tracks starting and ending in the same area. Arrowheads point toward the destination; the curves summarize endpoints,
 not actual routes. Click an arrow label to filter
 the dashboard to that transition. **Patterns** shows observed totals by local weekday and hour.
 Both views include a table by direction and label and support day-part and weekday filters.

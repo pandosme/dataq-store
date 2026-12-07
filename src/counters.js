@@ -22,7 +22,7 @@ export function contains(vertices, p) {
 }
 
 export const pairKey = (a, b) => `${a}:${b}`;
-export const transitionName = (rule, a, b) => rule.names[pairKey(a, b)] ||
+export const transitionName = (rule, a, b) => (a === b ? `Stayed in ${rule.areas.find((area) => area.id === a).name}` : rule.names[pairKey(a, b)]) ||
   `${rule.areas.find((area) => area.id === a).name} → ${rule.areas.find((area) => area.id === b).name}`;
 
 export function counterDefinition(body, fail) {
@@ -82,7 +82,7 @@ export function classifyPath(rule, path) {
   if (exitMs > 8640000000000000) return null;
   const from = rule.areas.find((area) => contains(area.points, first));
   const to = rule.areas.find((area) => contains(area.points, last));
-  return from && to && from !== to ? { from: from.id, to: to.id, label: path.class, time: new Date(exitMs) } : null;
+  return from && to ? { from: from.id, to: to.id, label: path.class, time: new Date(exitMs) } : null;
 }
 
 const geometry = (rule) => JSON.stringify([rule.labels, rule.areas.map(({ id, points }) => [id, points]).sort()]);

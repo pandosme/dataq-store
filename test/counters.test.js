@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { runInNewContext } from 'node:vm';
 import { classifyPath, counterDefinition, revisedRules, recordTransition } from '../src/counters.js';
-import { counterOptions } from '../src/counter-query.js';
+import { counterOptions, queryCounter } from '../src/counter-query.js';
 import { pathIdentity } from '../src/identity.js';
 
 const area = (id, x) => ({ id, name: id.toUpperCase(), points: [
@@ -21,9 +21,34 @@ test('counts one first-to-last transition at the exit time, separately by label'
   assert.deepEqual(classifyPath(rule, path), { from: 'a', to: 'c', label: 'Car', time: new Date(3000) });
   assert.equal(classifyPath(rule, { ...path, class: 'Bike' }).label, 'Bike');
   assert.equal(classifyPath(rule, { ...path, class: 'Human' }), null);
-  assert.equal(classifyPath(rule, { ...path, path: [path.path[0], { x: 50, y: 10, t: 3 }] }), null);
+  assert.deepEqual(classifyPath(rule, { ...path, path: [path.path[0], path.path[1], { x: 50, y: 10, t: 3 }] }),
+    { from: 'a', to: 'a', label: 'Car', time: new Date(3000) });
   assert.equal(classifyPath(rule, { ...path, path: [path.path[0], { x: 650, y: 10 }] }), null);
   assert.equal(classifyPath(rule, { ...path, path: [path.path[0], { x: 800, y: 10, t: 3 }] }), null);
+});
+
+test('same-area counts are selectable and included in dashboard queries', async () => {
+  const rule = { ...counterDefinition(body, fail), id: 'v1', version: 1 };
+  let pipeline;
+  const store = {
+    counters: { findOne: async () => ({ versions: [rule] }) },
+    counterEvents: { aggregate(query) {
+      pipeline = query;
+      return { toArray: async () => [{ _id: { from: 'a', to: 'a', label: 'Car', time: new Date(1000) }, count: 2 }] };
+    } },
+    cameras: { findOne: async () => null },
+  };
+  const counter = '12345678-1234-1234-1234-123456789012';
+  const params = new URLSearchParams({ counter, version: 'latest' });
+  const options = await counterOptions(store, 'transitions', params, 100);
+  assert.deepEqual(options.find((item) => item.value === 'a:a'), { value: 'a:a', text: 'Stayed in A' });
+  const result = await queryCounter(store, { api: { maxResults: 100, maxTimeMs: 1000 } }, {
+    counter, version: 'latest', from: 0, to: 2000, group: 'hour', part: 'all', weekday: 'all',
+    view: 'overview', labels: ['Car'], transitions: ['a:a'],
+  }, () => null, fail);
+  assert.deepEqual(pipeline[0].$match.$or, [{ from: 'a', to: 'a' }]);
+  assert.deepEqual(result.totals.map(({ transition, label, count }) => ({ transition, label, count })),
+    [{ transition: 'Stayed in A', label: 'Car', count: 2 }]);
 });
 
 test('counter editor and dashboard support radar Vehicle without changing Car', async () => {
@@ -132,6 +157,7 @@ test('Counter panel draws both directions, sums labels on arrows and filters on 
   assert.ok(Math.abs(areaLabel.style.y - (top + bottom) / 2) < 1e-8);
   const routes = overview.graphic.filter((item) => item.type === 'bezierCurve');
   assert.equal(routes.length, 2);
+  assert.notEqual(routes[0].style.stroke, routes[1].style.stroke);
   assert.notEqual(routes[0].shape.cpy1, routes[1].shape.cpy1);
   const heads = overview.graphic.filter((item) => item.type === 'polygon' && item.onclick);
   assert.equal(heads.length, 2);
@@ -151,4 +177,27 @@ test('Counter panel draws both directions, sums labels on arrows and filters on 
   const patterns = render(context);
   assert.match(patterns.title.text, /scene time/);
   assert.deepEqual(patterns.series[0].data, [[7, 0, 15], [8, 0, 4]]);
+});
+
+test('same-area badges do not overlap and filter their area count', () => {
+  const render = new Function('context', readFileSync(new URL('../grafana/counter-panel.js', import.meta.url), 'utf8'));
+  const totals = body.areas.map(({ id }) => ({ from: id, to: id, transition: `Stayed in ${id.toUpperCase()}`,
+    label: 'Car', count: 2 }));
+  const updates = [];
+  const context = { panel: { chart: { getWidth: () => 400, getHeight: () => 700 },
+    data: { series: [{ fields: [{ name: 'scene', values: [JSON.stringify({ areas: body.areas, totals, rows: [] })] }] }] } },
+  grafana: { replaceVariables: (key) => key === '${__to}' ? '2000' : '0',
+    locationService: { partial: (values) => updates.push(values) } } };
+  const chart = render(context);
+  const badges = chart.graphic.filter((item) => item.style?.text?.startsWith('↻ '));
+  assert.equal(badges.length, 3);
+  for (const [i, badge] of badges.entries()) for (const other of badges.slice(i + 1)) {
+    const a = badge.style, b = other.style;
+    assert.ok(a.x + a.width + 10 <= b.x || b.x + b.width + 10 <= a.x ||
+      a.y + 24 <= b.y || b.y + 24 <= a.y);
+  }
+  assert.ok(badges.every((item) => item.style.y + 24 < chart.grid.top));
+  assert.match(badges[0].tooltip.formatter, /first and last points.*Car: 2/);
+  badges[0].onclick();
+  assert.deepEqual(updates, [{ 'var-counterTransition': 'a:a' }]);
 });
