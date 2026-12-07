@@ -51,6 +51,33 @@ test('same-area counts are selectable and included in dashboard queries', async 
     [{ transition: 'Stayed in A', label: 'Car', count: 2 }]);
 });
 
+test('rule selection identifies labels and warns about old rules or a missing latest backfill', async () => {
+  const first = { ...counterDefinition(body, fail), id: '11111111-1111-1111-1111-111111111111',
+    version: 1, since: new Date('2026-12-01') };
+  const latest = { ...first, id: '22222222-2222-2222-2222-222222222222',
+    version: 2, labels: ['Human', 'Vehicle'], since: new Date('2026-12-07') };
+  const item = { versions: [first, latest], job: { version: first.id, status: 'complete' } };
+  const store = { counters: { findOne: async () => item },
+    counterEvents: { aggregate: () => ({ toArray: async () => [] }) },
+    cameras: { findOne: async () => null } };
+  const counter = '12345678-1234-1234-1234-123456789012';
+  const options = await counterOptions(store, 'versions', new URLSearchParams({ counter }), 100);
+  assert.deepEqual(options.map(({ value }) => value), ['latest', latest.id, first.id]);
+  assert.match(options[0].text, /Latest rules \(v2\).*Human, Vehicle/);
+  assert.match(options[2].text, /Version 1.*Bike, Car/);
+  const query = { counter, version: 'latest', from: 0, to: 2000, group: 'hour', part: 'all',
+    weekday: 'all', view: 'overview', labels: ['Human', 'Vehicle'], transitions: ['a:a'] };
+  const read = (version) => queryCounter(store, { api: { maxResults: 100, maxTimeMs: 1000 } },
+    { ...query, version }, () => null, fail);
+  assert.match((await read(first.id)).notice, /Historical rules v1.*Latest rules/);
+  assert.match((await read('latest')).notice, /not completed a backfill/);
+  item.job = { version: latest.id, status: 'running' };
+  assert.match((await read('latest')).notice, /not completed a backfill/);
+  item.job.status = 'complete';
+  assert.equal((await read('latest')).notice, '');
+  assert.deepEqual(first.labels, ['Bike', 'Car']);
+});
+
 test('counter editor and dashboard support radar Vehicle without changing Car', async () => {
   const elements = new Map();
   const element = () => ({
@@ -138,6 +165,7 @@ test('Counter panel draws both directions, sums labels on arrows and filters on 
   const updates = [];
   const context = { panel: { chart: { getWidth: () => 800, getHeight: () => 700 },
     data: { series: [{ fields: [{ name: 'scene', values: [JSON.stringify({ areas: body.areas, rows, totals,
+      notice: 'Historical rules v1. Select Latest rules for current areas and labels.',
       timezone: 'Pacific/Auckland' })] }] }] } },
   grafana: { replaceVariables: (key) => key === '$counterView' ? 'overview' : key === '${__from}' ? '0' : '2000',
     locationService: { partial: (values) => updates.push(values) } } };
@@ -149,6 +177,7 @@ test('Counter panel draws both directions, sums labels on arrows and filters on 
   const viewerTime = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   assert.equal(overview.xAxis.axisLabel.formatter(rows[0].time), viewerTime.format(rows[0].time));
   assert.match(overview.title.subtext, /Scene: Pacific\/Auckland/);
+  assert.match(overview.title.subtext, /Historical rules v1/);
   const polygons = overview.graphic.filter((item) => item.type === 'polygon' && item.silent);
   assert.equal(new Set(polygons.map((item) => item.style.fill)).size, body.areas.length);
   const areaLabel = overview.graphic.find((item) => item.style?.text === 'A');
@@ -176,6 +205,7 @@ test('Counter panel draws both directions, sums labels on arrows and filters on 
   context.grafana.replaceVariables = () => 'patterns';
   const patterns = render(context);
   assert.match(patterns.title.text, /scene time/);
+  assert.match(patterns.title.subtext, /Historical rules v1/);
   assert.deepEqual(patterns.series[0].data, [[7, 0, 15], [8, 0, 4]]);
 });
 
@@ -200,4 +230,25 @@ test('same-area badges do not overlap and filter their area count', () => {
   assert.match(badges[0].tooltip.formatter, /first and last points.*Car: 2/);
   badges[0].onclick();
   assert.deepEqual(updates, [{ 'var-counterTransition': 'a:a' }]);
+});
+
+test('each area has a zero badge when its same-area counts are missing', () => {
+  const render = new Function('context', readFileSync(new URL('../grafana/counter-panel.js', import.meta.url), 'utf8'));
+  for (const totals of [[], [
+    { from: 'a', to: 'a', transition: 'Stayed in A', label: 'Human', count: 3 },
+    { from: 'a', to: 'a', transition: 'Stayed in A', label: 'Vehicle', count: 5 },
+    { from: 'a', to: 'c', transition: 'Straight', label: 'Vehicle', count: 9 },
+  ]]) {
+    const updates = [];
+    const chart = render({ panel: { chart: { getWidth: () => 800, getHeight: () => 700 },
+      data: { series: [{ fields: [{ name: 'scene', values: [JSON.stringify({ areas: body.areas, totals, rows: [] })] }] }] } },
+    grafana: { replaceVariables: (key) => key === '${__to}' ? '2000' : '0',
+      locationService: { partial: (values) => updates.push(values) } } });
+    const badges = chart.graphic.filter((item) => item.style?.text?.startsWith('↻ '));
+    assert.deepEqual(badges.map((item) => item.style.text),
+      [`↻ A · ${totals.length ? 8 : 0}`, '↻ B · 0', '↻ C · 0']);
+    assert.match(badges[1].tooltip.formatter, /No matching recorded counts for the current filters/);
+    badges[1].onclick();
+    assert.deepEqual(updates, [{ 'var-counterTransition': 'b:b' }]);
+  }
 });

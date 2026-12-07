@@ -139,8 +139,16 @@ In Grafana, open **Counter** (`dataq-counter`). Choose a device, counter, rule v
 and labels. **Overview** overlays arrows on the latest camera image and compares direction and
 label counts as side-by-side bars in each interval. Each area has its own color and a centered name;
 distinct colors separate the directional arrows. Circular-arrow badges below the image show
-counts for tracks starting and ending in the same area. Arrowheads point toward the destination; the curves summarize endpoints,
-not actual routes. Click an arrow label to filter
+counts for tracks starting and ending in the same area.
+Each configured area has a badge, including **0** when no recorded counts match the current filters.
+Select **Latest rules** to see newly saved labels such as Vehicle, and reload the dashboard after
+editing a counter so its label and transition options refresh.
+The rule selector lists each version's object labels. A notice identifies historical rules or
+latest rules without a completed backfill. Older rules are kept so their counts remain tied to
+the areas and labels used to classify them; versions are not added together. After changing
+areas or labels, backfill the latest rules to populate historical counts from retained paths.
+The dashboard's time range does not extend device retention or recover deleted paths.
+Arrowheads point toward the destination; the curves summarize endpoints, not actual routes. Click an arrow label to filter
 the dashboard to that transition. **Patterns** shows observed totals by local weekday and hour.
 Both views include a table by direction and label and support day-part and weekday filters.
 Stored path timestamps stay in UTC. The Overview timeline displays the viewer's local time;

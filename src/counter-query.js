@@ -24,9 +24,11 @@ export async function counterOptions(store, kind, params, maxResults) {
   } else {
     const item = await counter();
     if (kind === 'versions' && item) {
-      data = [{ value: 'latest', text: 'Latest rules' }, ...item.versions.toReversed().map((rule) => ({
-        value: rule.id, text: `Version ${rule.version} (${rule.since.toISOString().slice(0, 10)})`,
-      }))];
+      const latest = item.versions.at(-1);
+      data = [{ value: 'latest', text: `Latest rules (v${latest.version}) · ${latest.labels.join(', ')}` },
+        ...item.versions.toReversed().map((rule) => ({
+          value: rule.id, text: `Version ${rule.version} (${rule.since.toISOString().slice(0, 10)}) · ${rule.labels.join(', ')}`,
+        }))];
     } else if (item) {
       const rule = params.get('version') === 'latest' ? item.versions.at(-1)
         : item.versions.find((rule) => rule.id === params.get('version'));
@@ -52,6 +54,13 @@ export async function queryCounter(store, config, body, snapshotOf, fail) {
   const item = await store.counters.findOne({ _id: counter });
   const rule = version === 'latest' ? item?.versions.at(-1) : item?.versions.find((v) => v.id === version);
   if (!rule) return { state: 'Select a device and a configured counter.', rows: [], totals: [], tableOnly };
+  const latest = item.versions.at(-1);
+  const backfillVersion = item.job?.version ?? item.versions[item.job?.versions - 1]?.id;
+  const notice = rule.id !== latest.id
+    ? `Historical rules v${rule.version}. Select Latest rules for current areas and labels.`
+    : backfillVersion !== rule.id || item.job?.status !== 'complete'
+      ? 'Latest rules have not completed a backfill. Backfill retained paths in Admin for history.'
+      : '';
   const timezone = rule.timezone;
   const span = (to - from) / 86400000;
   const [unit, binSize] = steps[group === 'auto'
@@ -97,6 +106,6 @@ export async function queryCounter(store, config, body, snapshotOf, fail) {
     latestImage: 1, latestSnapshot: 1, aspectRatio: 1,
   } });
   return { rows, totals: [...totals.values()].sort((a, b) => b.count - a.count),
-    areas: rule.areas, timezone, version: rule.version, snapshot: camera && snapshotOf(camera), tableOnly,
+    areas: rule.areas, timezone, version: rule.version, notice, snapshot: camera && snapshotOf(camera), tableOnly,
     state: rows.length ? '' : 'No recorded transitions match. Empty periods may not be covered.' };
 }

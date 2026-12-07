@@ -15,6 +15,7 @@ const esc = (value) => String(value).replace(/[&<>"']/g, (c) => ({
 }[c]));
 const total = totals.reduce((sum, row) => sum + row.count, 0);
 const subtitle = `${total.toLocaleString()} recorded counts · Scene: ${timezone}${version ? ` · Rule v${version}` : ''}`;
+const subtext = (text) => `${scene.state || text}${scene.notice ? `\n${scene.notice}` : ''}`;
 const isPatterns = context.grafana.replaceVariables('$counterView') === 'patterns';
 if (isPatterns) {
   const cells = new Map();
@@ -27,7 +28,7 @@ if (isPatterns) {
   const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   return {
     useUTC: false,
-    title: { text: 'Weekday × hour (scene time)', subtext: scene.state || subtitle },
+    title: { text: 'Weekday × hour (scene time)', subtext: subtext(subtitle) },
     grid: { top: 85, bottom: 70, left: 55, right: 22 },
     tooltip: { formatter: ({ value: [hour, day, n] }) => `${days[day]} ${String(hour).padStart(2, '0')}:00 · ${n} counts` },
     xAxis: { type: 'category', data: Array.from({ length: 24 }, (_, hour) => `${hour}:00`) },
@@ -57,7 +58,9 @@ for (const row of rows) {
 }
 const movements = [...pairs.values()].filter((route) => route.from !== route.to).sort((a, b) => b.count - a.count);
 const routes = movements.slice(0, 12);
-const stays = [...pairs.values()].filter((route) => route.from === route.to);
+const stays = areas.map((area) => pairs.get(`${area.id}:${area.id}`) || {
+  from: area.id, to: area.id, transition: `Stayed in ${area.name}`, count: 0, labels: [],
+});
 const headline = routes.length < movements.length ? `${subtitle} · showing 12 busiest arrows` : subtitle;
 const routeColors = ['#facc15', '#38bdf8', '#fb7185', '#a3e635', '#c084fc', '#fb923c',
   '#2dd4bf', '#f472b6', '#e2e8f0', '#f97316', '#818cf8', '#4ade80'];
@@ -152,12 +155,13 @@ for (const [i, stay] of stays.entries()) {
     width: Math.max(0, badgeWidth - 14), overflow: 'truncate',
     text: `↻ ${area.name} · ${stay.count.toLocaleString()}`, fill: color,
     backgroundColor: '#182438', padding: [3, 5], lineHeight: 18,
-  }, tooltip: { formatter: `${esc(stay.transition)} (first and last points)<br>${stay.labels.map(esc).join('<br>')}` },
+  }, tooltip: { formatter: `${esc(stay.transition)} (first and last points)<br>` +
+    (stay.labels.length ? stay.labels.map(esc).join('<br>') : 'No matching recorded counts for the current filters.') },
   onclick: () => context.grafana.locationService.partial({ 'var-counterTransition': `${stay.from}:${stay.to}` }, false),
   cursor: 'pointer' });
 }
 return {
-  title: { text: 'Scene flow', subtext: scene.state || headline },
+  title: { text: 'Scene flow', subtext: subtext(headline) },
   graphic,
   grid: { top: Math.max(top + height + badgeHeight + 35, H * .62), bottom: 65, left: 60, right: 30 },
   legend: { type: 'scroll', bottom: 4, textStyle: { color: '#a8b3c7' } },
